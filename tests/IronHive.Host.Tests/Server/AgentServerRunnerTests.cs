@@ -151,6 +151,51 @@ public class AgentServerRunnerTests
     }
 
     [Fact]
+    public async Task RunAsync_ToolResultWithoutAHostToolHandler_IsNotSupported_AndTheSessionKeepsServing()
+    {
+        var messages = new List<string>();
+        var runner = CreateRunner(content =>
+        {
+            messages.Add(content);
+            return SingleEvent(new TextDeltaEvent("ok"));
+        });
+
+        var input = BuildInput(
+            """{"type":"tool_result","results":[{"call_id":"c1","output":"x"}]}""",
+            """{"type":"user_message","content":"still here"}""",
+            """{"type":"shutdown"}""");
+        using var output = new StringWriter();
+
+        await runner.RunAsync(input, output, CancellationToken.None);
+
+        messages.Should().Equal("still here");
+        ParseEvents(output).OfType<ErrorEvent>().Should().ContainSingle().Which.Code.Should().Be(ErrorCodes.NotSupported);
+    }
+
+    [Fact]
+    public async Task RunAsync_ToolResultWithAHostToolHandler_RunsItsTurnWithTheResults()
+    {
+        var runner = CreateRunner(_ => SingleEvent(new TextDeltaEvent("unused")));
+        ToolResultRequest? received = null;
+        runner.HostToolResultTurn = (request, token) =>
+        {
+            received = request;
+            return SingleEvent(new TextDeltaEvent("continued"), token);
+        };
+
+        var input = BuildInput(
+            """{"type":"tool_result","results":[{"call_id":"c1","output":"page text"},{"call_id":"c2","output":"boom","is_error":true}]}""",
+            """{"type":"shutdown"}""");
+        using var output = new StringWriter();
+
+        await runner.RunAsync(input, output, CancellationToken.None);
+
+        received.Should().NotBeNull();
+        received!.Results.Should().Equal(new HostToolResult("c1", "page text"), new HostToolResult("c2", "boom", IsError: true));
+        ParseEvents(output).OfType<TextDeltaEvent>().Should().ContainSingle().Which.Content.Should().Be("continued");
+    }
+
+    [Fact]
     public async Task ReadNextRequest_ContextUpdate_ReturnsContextUpdateRequest()
     {
         var json = """{"type":"context_update","working_path":"/home/user/docs"}""";

@@ -15,6 +15,7 @@ namespace IronHive.Host.Protocol;
 [JsonDerivedType(typeof(ElicitationResponseRequest), "elicitation_response")]
 [JsonDerivedType(typeof(ListSessionsRequest), "list_sessions")]
 [JsonDerivedType(typeof(ReadSessionRequest), "read_session")]
+[JsonDerivedType(typeof(ToolResultRequest), "tool_result")]
 public abstract record ServerRequest;
 
 /// <summary>
@@ -60,7 +61,47 @@ public record TurnOptions(
     float? Temperature = null,
     int? MaxOutputTokens = null,
     string? Instructions = null,
-    int? MaxIterations = null);
+    int? MaxIterations = null)
+{
+    /// <summary>
+    /// Tools this client runs itself, offered to the model for this turn only - a browser page reading its own state, an
+    /// IDE applying an edit. The server has no implementation: when the model calls one, the turn ends with
+    /// <see cref="StopReasons.AwaitingHostTools"/> (the call arrived as a <see cref="ToolStartEvent"/> with
+    /// <see cref="ToolStartEvent.HostRun"/> set) and the client answers with a <see cref="ToolResultRequest"/>. The
+    /// declarations belong to the turn and to the continuations its <c>tool_result</c> opens; nothing is remembered for the
+    /// next <see cref="UserMessageRequest"/>, so send them again with every turn that should offer them. A name that is
+    /// already a tool of the agent, a name the provider cannot carry, or a declaration past the server's bounds is rejected
+    /// with an <see cref="ErrorEvent"/> coded <see cref="ErrorCodes.InvalidHostTools"/>, never dropped.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public HostToolDeclaration[]? HostTools { get; init; }
+}
+
+/// <summary>A tool the client runs itself, as the model should see it (<see cref="TurnOptions.HostTools"/>).</summary>
+/// <param name="Name">The tool's name - letters, digits, <c>_</c> and <c>-</c>, as the providers carry them.</param>
+/// <param name="Description">What the tool does, for the model.</param>
+/// <param name="InputSchema">A JSON Schema object describing the tool's arguments.</param>
+public record HostToolDeclaration(string Name, string Description, JsonElement InputSchema);
+
+/// <summary>
+/// The client's answer to a turn that ended with <see cref="StopReasons.AwaitingHostTools"/>: one result for <b>every</b>
+/// call the turn left pending, in one request (the loop continues only when each call has an answer). It is valid only
+/// while such a turn is waiting; otherwise it is refused with <see cref="ErrorCodes.NoPendingHostTools"/>, and a request
+/// that misses a pending call or names one that is not pending is refused with <see cref="ErrorCodes.HostResultsMismatch"/>
+/// - in both cases the wait stays open. The turn then continues on the same stream and ends with its own
+/// <see cref="TurnEndEvent"/>.
+/// </summary>
+/// <param name="Results">One entry per pending call.</param>
+public record ToolResultRequest(IReadOnlyList<HostToolResult> Results) : ServerRequest;
+
+/// <summary>What a client's tool returned for one call.</summary>
+/// <param name="CallId">The <see cref="ToolStartEvent.CallId"/> being answered.</param>
+/// <param name="Output">The tool's output as text; the model reads it.</param>
+/// <param name="IsError">The tool failed; <paramref name="Output"/> says why and the model reads it as a failure.</param>
+public record HostToolResult(
+    string CallId,
+    string Output,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsError = false);
 
 /// <summary>
 /// A client's answer to a <see cref="HitlRequestEvent"/>.
@@ -178,7 +219,16 @@ public record AddendumEvent(string Content) : ServerEvent;
 public record ThinkingDeltaEvent(string Content) : ServerEvent;
 
 /// <summary>A tool call began: the tool's name, its input when known, and the call id that pairs it with the event that reports its completion.</summary>
-public record ToolStartEvent(string Tool, JsonElement? Input = null, string? CallId = null) : ServerEvent;
+public record ToolStartEvent(string Tool, JsonElement? Input = null, string? CallId = null) : ServerEvent
+{
+    /// <summary>
+    /// The call names a tool the client declared (<see cref="TurnOptions.HostTools"/>): the server does not run it, the turn
+    /// ends <see cref="StopReasons.AwaitingHostTools"/> and the client answers with a <see cref="ToolResultRequest"/>. Omitted
+    /// for a tool the server runs.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HostRun { get; init; }
+}
 
 /// <summary>
 /// Signals completion of a tool call.
@@ -258,6 +308,14 @@ public static class ToolRefusalCodes
     /// by the repeated-error guard (<see cref="RepeatedError"/>).
     /// </summary>
     public const string UnknownTool = "unknown_tool";
+
+    /// <summary>
+    /// One model round called both a tool the server runs and a tool the client declared
+    /// (<see cref="TurnOptions.HostTools"/>), so none of its calls was run - the agent returns such a round whole. The
+    /// server closes it with this result for every call of the round and the turn goes on, so the model calls them in
+    /// separate rounds.
+    /// </summary>
+    public const string MixedRound = "mixed_round";
 }
 
 /// <summary>
@@ -555,6 +613,32 @@ public static class ErrorCodes
     /// The request is valid but this server cannot serve it (for example a session read when no session store is attached).
     /// </summary>
     public const string NotSupported = "not_supported";
+
+    /// <summary>
+    /// A <see cref="ToolResultRequest"/> arrived while no turn waits for host tools (none ended
+    /// <see cref="StopReasons.AwaitingHostTools"/>, or its results were already given). Nothing changed.
+    /// </summary>
+    public const string NoPendingHostTools = "no_pending_host_tools";
+
+    /// <summary>
+    /// A <see cref="ToolResultRequest"/> did not answer exactly the calls the waiting turn left pending: one is missing, one
+    /// is repeated, or one names a call that is not pending. The message lists the ids; the wait is still open, so answer
+    /// again with every pending call.
+    /// </summary>
+    public const string HostResultsMismatch = "host_results_mismatch";
+
+    /// <summary>
+    /// A <see cref="UserMessageRequest"/> arrived while a turn waits for host tools: the conversation ends on calls nobody
+    /// answered, and a model request would be refused by the provider. Answer them with a <see cref="ToolResultRequest"/> (or
+    /// send a <see cref="CancelRequest"/>, which closes them as failed) and send the message again.
+    /// </summary>
+    public const string HostToolsPending = "host_tools_pending";
+
+    /// <summary>
+    /// <see cref="TurnOptions.HostTools"/> was refused: a name that is already a tool of the agent, a name the providers cannot
+    /// carry, a repeated name, or a declaration past the server's bounds. The turn did not start.
+    /// </summary>
+    public const string InvalidHostTools = "invalid_host_tools";
 }
 
 /// <summary>

@@ -87,6 +87,15 @@ public sealed partial class AgentHttpRunner : IDisposable
     /// </summary>
     public Func<AwaitingInputAnswer, CancellationToken, IAsyncEnumerable<ServerEvent>>? AwaitingInputTurn { get; set; }
 
+    /// <summary>
+    /// Continues the turn a <see cref="ToolResultRequest"/> answers - the one that ended
+    /// <see cref="StopReasons.AwaitingHostTools"/>. The continuation queues behind the other turns and writes its own
+    /// events; a request that does not fit the waiting turn (nothing waits, a missing or unknown call) is answered by the
+    /// handler with an <see cref="ErrorEvent"/> and no turn. Without it the runner has no host tools to wait for, and the
+    /// request is answered <see cref="ErrorCodes.NotSupported"/>.
+    /// </summary>
+    public Func<ToolResultRequest, CancellationToken, IAsyncEnumerable<ServerEvent>>? HostToolResultTurn { get; set; }
+
     // Set when the runner stops while a turn waits for an approval the session keeps: that turn ends as suspended
     private volatile bool _suspending;
 
@@ -381,6 +390,24 @@ public sealed partial class AgentHttpRunner : IDisposable
                     await PostEventAsync(new ErrorEvent(refusal.Problem) { Code = ErrorCodes.InvalidElicitationContent, Id = refusal.Id }, CancellationToken.None);
                 }
 
+                continue;
+            }
+
+            if (serverRequest is ToolResultRequest toolResult)
+            {
+                var hostToolTurn = HostToolResultTurn;
+                if (hostToolTurn is null)
+                {
+                    await PostEventAsync(
+                        new ErrorEvent("This server does not run turns with tools the client runs, so a tool_result has nothing to answer.")
+                        {
+                            Code = ErrorCodes.NotSupported,
+                        },
+                        CancellationToken.None);
+                    continue;
+                }
+
+                _turns?.Enqueue(token => HandleTurnAsync(t => hostToolTurn(toolResult, t), token), PostNotProcessedAsync);
                 continue;
             }
 
