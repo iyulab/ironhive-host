@@ -16,6 +16,12 @@ internal static class TurnFailures
     /// <param name="classifier">The agent's failure classifier.</param>
     public static ErrorEvent ToErrorEvent(Exception exception, IErrorRecoveryService classifier)
     {
+        // The client's own declarations were refused: it has its own code, not the generic «request rejected».
+        if (exception is InvalidHostToolsException)
+        {
+            return new ErrorEvent(exception.Message) { Code = ErrorCodes.InvalidHostTools };
+        }
+
         var category = classifier.AnalyzeException(exception).Error.Category;
 
         // A cancellation reaches here only when the client did not ask for it (the runner handles the client's cancel

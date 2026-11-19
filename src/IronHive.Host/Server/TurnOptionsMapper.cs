@@ -60,9 +60,17 @@ public static class TurnOptionsMapper
             chatOptions.Tools = options.ToolNames.Distinct(StringComparer.Ordinal).Select(n => byName[n]).ToList();
         }
 
+        // Tools the client runs itself: offered beside the agent's (or beside the selected subset), declaration-only. The
+        // override replaces the loop's tool list as a whole, so the registered tools are named here too.
+        var declared = HostToolDeclarations.Build(options.HostTools, registeredTools);
+        if (declared.Count > 0)
+        {
+            chatOptions.Tools = [.. chatOptions.Tools ?? [.. registeredTools], .. declared];
+        }
+
         if (options.ToolMode is not null)
         {
-            chatOptions.ToolMode = ParseToolMode(options.ToolMode, registeredTools);
+            chatOptions.ToolMode = ParseToolMode(options.ToolMode, declared.Count == 0 ? registeredTools : [.. registeredTools, .. declared]);
         }
 
         if (options.ReasoningEffort is not null)
