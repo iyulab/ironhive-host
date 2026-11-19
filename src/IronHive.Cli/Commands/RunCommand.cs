@@ -481,7 +481,7 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
             // loop's configuration; an unknown tool name or an unusable declaration throws and reaches the client as an
             // ErrorEvent - never a silent drop), and tools the client declares make the turn able to end awaiting them.
             var hostToolTurns = new HostToolTurns(
-                agentLoop, created.Loop.Tools, (chunks, token) => chunks.ToServerEvents(pricing, executionLog, awaitingInput, token), recorder);
+                agentLoop, (chunks, token) => chunks.ToServerEvents(pricing, executionLog, awaitingInput, token), recorder);
 
             async IAsyncEnumerable<ServerEvent> ProcessMessage(
                 UserMessageRequest msg,

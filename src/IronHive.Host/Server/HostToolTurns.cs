@@ -34,28 +34,25 @@ public sealed class HostToolTurns
     private const string CancelledText = "The client cancelled before it answered this call.";
 
     private readonly IAgentLoop _loop;
-    private readonly IReadOnlyCollection<AITool> _registeredTools;
     private readonly Func<IAsyncEnumerable<AgentResponseChunk>, CancellationToken, IAsyncEnumerable<ServerEvent>> _toEvents;
     private readonly SessionTurnRecorder? _recorder;
     // Turns run one at a time, but a cancel is handled while no turn runs (it reads and clears this beside the reader loop)
     private volatile Waiting? _waiting;
 
-    /// <param name="loop">The session's loop.</param>
-    /// <param name="registeredTools">The tools the host registered on the loop; the names a declaration may not take.</param>
+    /// <param name="loop">The session's loop; its registered tools (<see cref="IAgentLoop.Tools"/>, read again for every turn - an
+    /// MCP server can add or drop tools while the session runs) are what <c>tool_names</c> selects from and the names a
+    /// declaration may not take.</param>
     /// <param name="toEvents">Turns the loop's chunks into the events the client reads (the host's mapper, with its pricing and
     /// execution log).</param>
     /// <param name="recorder">The session's recorder, when the session is recorded.</param>
     public HostToolTurns(
         IAgentLoop loop,
-        IReadOnlyCollection<AITool> registeredTools,
         Func<IAsyncEnumerable<AgentResponseChunk>, CancellationToken, IAsyncEnumerable<ServerEvent>> toEvents,
         SessionTurnRecorder? recorder = null)
     {
         ArgumentNullException.ThrowIfNull(loop);
-        ArgumentNullException.ThrowIfNull(registeredTools);
         ArgumentNullException.ThrowIfNull(toEvents);
         _loop = loop;
-        _registeredTools = registeredTools;
         _toEvents = toEvents;
         _recorder = recorder;
     }
@@ -89,7 +86,8 @@ public sealed class HostToolTurns
             yield break;
         }
 
-        var options = TurnOptionsMapper.ToChatOptions(message.Options, _registeredTools);
+        // The tools registered right now: `IAgentLoop.Tools` is a snapshot, and the set can change while the session runs.
+        var options = TurnOptionsMapper.ToChatOptions(message.Options, _loop.Tools);
         var hostToolNames = (message.Options?.HostTools ?? []).Where(t => t is not null).Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
         if (_recorder is not null)
         {

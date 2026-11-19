@@ -26,7 +26,7 @@ public class HostToolTurnsTests
         var model = new ScriptedChatClient(script);
         var client = HostChatPipeline.Decorate(model, new ChatBehaviorConfig(), HostChatPipeline.CreateToolInvocationPipeline(policy: null));
         var loop = new AgentLoop(client, new AgentOptions { Tools = [serverTool] });
-        var turns = new HostToolTurns(loop, [serverTool], (chunks, token) => chunks.ToServerEvents(logger: null, token));
+        var turns = new HostToolTurns(loop, (chunks, token) => chunks.ToServerEvents(logger: null, token));
         return new Rig(turns, loop, model, serverRuns);
     }
 
@@ -248,6 +248,24 @@ public class HostToolTurnsTests
         await act.Should().ThrowAsync<InvalidHostToolsException>();
         rig.Model.Requests.Should().BeEmpty();
         rig.Turns.IsAwaiting.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AToolRegisteredAfterTheSessionStarted_IsSeenByLaterTurnOptions()
+    {
+        // `IAgentLoop.Tools` is a snapshot and an MCP server can connect later: the turn reads the loop's tools when it starts.
+        var tools = new List<AITool> { AIFunctionFactory.Create(() => "x", "server_tool") };
+        var model = new ScriptedChatClient(ScriptedChatClient.Says("ok"));
+        var client = HostChatPipeline.Decorate(model, new ChatBehaviorConfig(), HostChatPipeline.CreateToolInvocationPipeline(policy: null));
+        var loop = new AgentLoop(client, new AgentOptions { Tools = tools });
+        var turns = new HostToolTurns(loop, (chunks, token) => chunks.ToServerEvents(logger: null, token));
+        tools.Add(AIFunctionFactory.Create(() => "late", "late_tool"));
+
+        var events = await Collect(turns.RunAsync(
+            new UserMessageRequest("go", Options: new TurnOptions(ToolNames: ["late_tool"])), TestContext.Current.CancellationToken));
+
+        events.OfType<ErrorEvent>().Should().BeEmpty();
+        model.OfferedTools[0]!.Select(t => t.Name).Should().Equal("late_tool");
     }
 
     [Fact]

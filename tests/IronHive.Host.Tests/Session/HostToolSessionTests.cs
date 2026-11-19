@@ -37,7 +37,7 @@ public sealed class HostToolSessionTests : IDisposable
         var sessions = new SessionManager(_dir);
         var session = await sessions.OpenSessionAsync("worker-1", "/proj", "m", TestContext.Current.CancellationToken);
         var recorder = new SessionTurnRecorder(sessions, session);
-        var turns = new HostToolTurns(loop, [serverTool], (chunks, token) => chunks.ToServerEvents(logger: null, token), recorder);
+        var turns = new HostToolTurns(loop, (chunks, token) => chunks.ToServerEvents(logger: null, token), recorder);
         return (turns, sessions, session, model);
     }
 

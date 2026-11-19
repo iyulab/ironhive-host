@@ -26,7 +26,7 @@ public class HostToolsWireTests
         var client = HostChatPipeline.Decorate(model, new ChatBehaviorConfig(), HostChatPipeline.CreateToolInvocationPipeline(policy: null));
         var serverTool = AIFunctionFactory.Create(() => "server answer", "server_tool", "Runs on the server.");
         var loop = new AgentLoop(client, new AgentOptions { Tools = [serverTool] });
-        var turns = new HostToolTurns(loop, [serverTool], (chunks, token) => chunks.ToServerEvents(logger: null, token));
+        var turns = new HostToolTurns(loop, (chunks, token) => chunks.ToServerEvents(logger: null, token));
         var runner = new AgentServerRunner((msg, token) => turns.RunAsync(msg, token), NullLogger<AgentServerRunner>.Instance)
         {
             HostToolResultTurn = (request, token) => turns.ContinueAsync(request, token),
