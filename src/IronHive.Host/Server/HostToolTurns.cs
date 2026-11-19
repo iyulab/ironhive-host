@@ -169,18 +169,27 @@ public sealed class HostToolTurns
     /// A client's cancel while calls are pending: they are closed as failed so the conversation stays valid, and the wait
     /// ends. Nothing to do (no events) when nothing waits.
     /// </summary>
-    public async IAsyncEnumerable<ServerEvent> CancelAsync([EnumeratorCancellation] CancellationToken cancellationToken = default)
+    public IAsyncEnumerable<ServerEvent> CancelAsync(CancellationToken cancellationToken = default) =>
+        CloseWaitingAsync(CancelledText, cancellationToken);
+
+    /// <summary>
+    /// Closes the calls a turn is waiting for as failed with <paramref name="reason"/> (the model reads it), so the conversation
+    /// stays valid when something else has to run on it first - a deferred approval's turn, say. The wait ends; nothing happens
+    /// (no events) when nothing waits.
+    /// </summary>
+    public async IAsyncEnumerable<ServerEvent> CloseWaitingAsync(string reason, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrEmpty(reason);
         // Take the wait (the loser of a race with a queued tool_result finds nothing and writes nothing)
         if (Interlocked.Exchange(ref _waiting, null) is not { } waiting)
         {
             yield break;
         }
 
-        await AppendResultsAsync([.. waiting.Calls.Select(c => (c.CallId, CancelledText, true, true))], cancellationToken);
+        await AppendResultsAsync([.. waiting.Calls.Select(c => (c.CallId, reason, true, true))], cancellationToken);
         foreach (var call in waiting.Calls)
         {
-            yield return new ToolEndEvent(call.Tool, false, CancelledText, call.CallId);
+            yield return new ToolEndEvent(call.Tool, false, reason, call.CallId);
         }
     }
 
@@ -234,12 +243,12 @@ public sealed class HostToolTurns
             }
             else if (end is { StopReason: StopReasons.StepLimit } && pending.Any(c => c.HostRun) && pending.Any(c => !c.HostRun))
             {
-                // Only the client's calls are open in the transcript (the server's were written with an empty result when the
-                // round ended); the model's history gets a result for every one of them.
+                // Every call of the round is open in the transcript (the recorder leaves the whole mixed round open), so each gets
+                // its failure there and in the model's history - the transcript says «not run», as the model was told.
                 var closed = new List<(string CallId, string Text, bool IsError, bool Record)>();
                 foreach (var call in pending)
                 {
-                    closed.Add((call.CallId, MixedRoundText, true, call.HostRun));
+                    closed.Add((call.CallId, MixedRoundText, true, true));
                 }
 
                 await AppendResultsAsync(closed, cancellationToken);
@@ -269,9 +278,23 @@ public sealed class HostToolTurns
         Code = ErrorCodes.NoPendingHostTools,
     };
 
+    // A tool mode that FORCES a call (`require_any`, `require:<tool>`) is for the turn's first request only: carried onto the
+    // continuation it would make the model call a client tool again, and the turn could never finish.
+    private static ChatOptions? ForContinuation(ChatOptions? options)
+    {
+        if (options?.ToolMode is not RequiredChatToolMode)
+        {
+            return options;
+        }
+
+        var copy = options.Clone();
+        copy.ToolMode = ChatToolMode.Auto;
+        return copy;
+    }
+
     private IAsyncEnumerable<ServerEvent> Continue(ChatOptions? options, CancellationToken cancellationToken)
     {
-        var chunks = _loop.ContinueStreamingAsync(options, cancellationToken);
+        var chunks = _loop.ContinueStreamingAsync(ForContinuation(options), cancellationToken);
         if (_recorder is not null)
         {
             chunks = _recorder.RecordContinuationAsync(chunks, cancellationToken);

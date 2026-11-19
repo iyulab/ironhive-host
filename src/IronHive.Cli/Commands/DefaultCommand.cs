@@ -183,7 +183,8 @@ public class DefaultCommand : AsyncCommand<DefaultCommand.Settings>
             // Restore context if resuming session
             if (settings.Continue || !string.IsNullOrEmpty(settings.ResumeSessionId))
             {
-                var restoredMessages = await _sessionManager.RestoreContextAsync(session, cancellationToken: cancellationToken);
+                var restoredMessages = IronHive.Host.Session.HistoryRepair.CloseUnansweredCalls(
+                    await _sessionManager.RestoreContextAsync(session, cancellationToken: cancellationToken), skipCallIds: []);
                 if (restoredMessages.Count > 0)
                 {
                     agentLoop.InitializeHistory(restoredMessages);

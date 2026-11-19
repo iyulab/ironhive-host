@@ -17,10 +17,14 @@ internal sealed class ScriptedChatClient(params ChatResponse[] script) : IChatCl
     /// <summary>The tools every request offered, in order.</summary>
     public List<IList<AITool>?> OfferedTools { get; } = [];
 
+    /// <summary>The tool mode every request carried, in order.</summary>
+    public List<ChatToolMode?> ToolModes { get; } = [];
+
     public Task<ChatResponse> GetResponseAsync(
         IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
     {
         Requests.Add([.. messages]);
+        ToolModes.Add(options?.ToolMode);
         OfferedTools.Add(options?.Tools is null ? null : [.. options.Tools]);
         return Task.FromResult(_script.Count > 0 ? _script.Dequeue() : throw new InvalidOperationException("The script is used up."));
     }

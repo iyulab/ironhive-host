@@ -32,7 +32,9 @@ public static class AgentLoopSessionExtensions
         var session = await sessionManager.LoadSessionAsync(sessionId, cancellationToken: cancellationToken)
             ?? throw new SessionNotFoundException(sessionId);
 
-        var messages = await sessionManager.RestoreContextAsync(session, cancellationToken: cancellationToken);
+        // A session a server left while a turn waited for the client's tools ends on calls nobody answered: closed as failed
+        var messages = IronHive.Host.Session.HistoryRepair.CloseUnansweredCalls(
+            await sessionManager.RestoreContextAsync(session, cancellationToken: cancellationToken), skipCallIds: []);
         await agentLoop.InitializeHistoryAsync(messages, cancellationToken: cancellationToken);
 
         return session;
@@ -66,7 +68,8 @@ public static class AgentLoopSessionExtensions
             session = await sessionManager.GetLatestSessionAsync(projectPath, cancellationToken: cancellationToken);
             if (session != null)
             {
-                var messages = await sessionManager.RestoreContextAsync(session, cancellationToken: cancellationToken);
+                var messages = IronHive.Host.Session.HistoryRepair.CloseUnansweredCalls(
+                    await sessionManager.RestoreContextAsync(session, cancellationToken: cancellationToken), skipCallIds: []);
                 await agentLoop.InitializeHistoryAsync(messages, cancellationToken: cancellationToken);
                 return session;
             }

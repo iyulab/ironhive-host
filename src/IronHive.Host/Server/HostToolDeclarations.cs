@@ -44,7 +44,7 @@ public sealed class InvalidHostToolsException : ArgumentException
 internal static partial class HostToolDeclarations
 {
     // What every provider carries as a tool name: a dot or a space (an MCP server's `message.send`) is refused by some of them.
-    [GeneratedRegex("^[A-Za-z0-9_-]+$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex("^[A-Za-z0-9_-]+\\z", RegexOptions.CultureInvariant)]
     private static partial Regex NamePattern();
 
     /// <summary>The declarations as the model should see them (declaration-only: nothing on the server can run them).</summary>

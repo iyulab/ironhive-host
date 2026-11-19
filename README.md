@@ -955,6 +955,14 @@ guards and the history.
    run; the server closes it itself (`tool_end` `refusal: mixed_round` for each call) and goes on in the same turn, at most three
    times - after that the turn ends `step_limit`.
 
+Known limits. A refused `tool_result` (or message) ends with the `error` and then a `turn_end` without a `stop_reason`, while the
+wait stays open - read the `error` code before treating a `turn_end` as the end of the wait. A turn that declares `host_tools` sends
+the agent's whole tool list (no tool retrieval or schema compression for that turn). Answering client tools re-initializes the
+conversation the agent sends, so compaction state restarts after each answer. The client's output is stored and sent as it is: it is
+not size-bounded here and not passed through a tool-result guard. The operator's per-tool permission rules do not apply to
+declared tools - the server never runs them. A `tool_mode` that forces a call (`require_any`, `require:<tool>`) applies to the turn's
+first request only.
+
 A server built without this (an older host) answers the first `tool_result` with `error` / `unreadable_request` (see «Evolving the
 protocol»); a client reads that as «this server cannot take client tools». The embedder wires it with `HostToolTurns`
 (`IronHive.Host.Server`) behind `AgentServerRunner.HostToolResultTurn` / `HostToolCancelTurn`; `run --server` does. A turn that

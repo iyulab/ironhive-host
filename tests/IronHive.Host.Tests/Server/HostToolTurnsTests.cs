@@ -76,6 +76,27 @@ public class HostToolTurnsTests
         rig.Model.OfferedTools[1]!.Select(t => t.Name).Should().Contain("read_page", "the continuation offers the same declarations");
     }
 
+    [Theory]
+    [InlineData("require:read_page")]
+    [InlineData("require_any")]
+    public async Task ARequiredToolMode_ForcesOnlyTheFirstRequest_SoTheContinuationCanAnswer(string toolMode)
+    {
+        // A mode that forces a tool call must not ride along on the continuation: the model would be made to call a client tool
+        // again and again, and the turn could never finish.
+        var rig = Build(ScriptedChatClient.Calls(("c1", "read_page")), ScriptedChatClient.Says("done"));
+        var message = new UserMessageRequest("read it", Options: new TurnOptions(ToolMode: toolMode)
+        {
+            HostTools = [new HostToolDeclaration("read_page", "Reads.", JsonDocument.Parse("""{"type":"object"}""").RootElement.Clone())],
+        });
+
+        await Collect(rig.Turns.RunAsync(message, TestContext.Current.CancellationToken));
+        var finished = await Collect(rig.Turns.ContinueAsync(new ToolResultRequest([Result("c1")]), TestContext.Current.CancellationToken));
+
+        rig.Model.ToolModes[0].Should().BeOfType<RequiredChatToolMode>("the first request is forced as asked");
+        rig.Model.ToolModes[1].Should().NotBeOfType<RequiredChatToolMode>("the continuation is not");
+        finished[^1].Should().BeOfType<TurnEndEvent>().Which.StopReason.Should().Be(StopReasons.Completed);
+    }
+
     [Fact]
     public async Task AClientToolThatFailed_ReachesTheModelAsAFailure()
     {
@@ -180,6 +201,20 @@ public class HostToolTurnsTests
         var seen = ResultsIn(rig.Model.Requests[1]).ToList();
         seen.Select(r => r.CallId).Should().BeEquivalentTo(["c1", "c2"]);
         seen.Should().OnlyContain(r => r.Exception != null);
+    }
+
+    [Fact]
+    public async Task ClosingTheWaitWithAReason_TellsTheClientAndTheModelThatReason()
+    {
+        var rig = Build(ScriptedChatClient.Calls(("c1", "read_page")), ScriptedChatClient.Says("fresh"));
+        await Collect(rig.Turns.RunAsync(Asking("go", "read_page"), TestContext.Current.CancellationToken));
+
+        var closed = await Collect(rig.Turns.CloseWaitingAsync("another turn ran first", TestContext.Current.CancellationToken));
+        await Collect(rig.Turns.RunAsync(new UserMessageRequest("next"), TestContext.Current.CancellationToken));
+
+        closed.OfType<ToolEndEvent>().Should().ContainSingle().Which.Output.Should().Be("another turn ran first");
+        ResultsIn(rig.Model.Requests[1]).Should().ContainSingle().Which.Result!.ToString().Should().Be("another turn ran first");
+        rig.Turns.IsAwaiting.Should().BeFalse();
     }
 
     [Fact]

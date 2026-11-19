@@ -275,7 +275,11 @@ public sealed class SessionTurnRecorder : IApprovalWaitLog, IAwaitingInputLog
                     // The text the model wrote beside a call the client holds belongs BEFORE that call: the call stays open
                     // until the client answers, and its result must be the next message after it - text written after the
                     // tool use (as the turn's text normally is) would come between them.
-                    if (chunk.Turn.ToolCalls.Any(c => c.Success is null && HostToolNames.Contains(c.ToolName)))
+                    // When one of the round's calls is held for the client, every call that has no outcome stays open with it:
+                    // the server-run calls of a MIXED round were not run either (the agent returns such a round whole), and the
+                    // host answers all of them together when it closes the round.
+                    var holdOpen = chunk.Turn.ToolCalls.Any(c => c.Success is null && HostToolNames.Contains(c.ToolName));
+                    if (holdOpen)
                     {
                         await FlushTurnTextAsync(cancellationToken);
                     }
@@ -284,7 +288,7 @@ public sealed class SessionTurnRecorder : IApprovalWaitLog, IAwaitingInputLog
                     {
                         if (FirstTime(call))
                         {
-                            await WriteToolCallAsync(call, cancellationToken);
+                            await WriteToolCallAsync(call, cancellationToken, leaveOpen: holdOpen && call.Success is null);
                         }
                     }
                 }
@@ -338,7 +342,7 @@ public sealed class SessionTurnRecorder : IApprovalWaitLog, IAwaitingInputLog
         }
     }
 
-    private async Task WriteToolCallAsync(ToolCallResult call, CancellationToken cancellationToken)
+    private async Task WriteToolCallAsync(ToolCallResult call, CancellationToken cancellationToken, bool leaveOpen = false)
     {
         var toolUseId = string.IsNullOrEmpty(call.CallId) ? Guid.NewGuid().ToString("N")[..12] : call.CallId;
         bool announced;
@@ -353,9 +357,9 @@ public sealed class SessionTurnRecorder : IApprovalWaitLog, IAwaitingInputLog
             await _sessions.SaveToolUseAsync(Session, call.ToolName, call.Arguments, toolUseId, cancellationToken);
         }
 
-        // A call the client runs is still open when its turn ends: its result is written when the client answers
-        // (WriteHostResultAsync), not as an empty one now - that would answer the call twice.
-        if (call.Success is null && HostToolNames.Contains(call.ToolName))
+        // A call held for the client is still open when its turn ends: its result is written when the client answers or the host
+        // closes it (WriteHostResultAsync), not as an empty one now - that would answer the call twice.
+        if (leaveOpen)
         {
             return;
         }

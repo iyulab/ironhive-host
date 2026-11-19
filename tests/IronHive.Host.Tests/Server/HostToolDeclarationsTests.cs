@@ -92,6 +92,7 @@ public class HostToolDeclarationsTests
     [InlineData("read page")]
     [InlineData("message.send")]
     [InlineData("héllo")]
+    [InlineData("read_page\n")]
     public void ANameTheProvidersCannotCarry_IsRefused(string name)
     {
         var act = () => TurnOptionsMapper.ToChatOptions(Declaring(Tool(name)), Registered);

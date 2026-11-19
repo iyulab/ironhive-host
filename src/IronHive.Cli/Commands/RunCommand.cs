@@ -493,6 +493,22 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
                 }
             }
 
+            async IAsyncEnumerable<ServerEvent> AfterClosingHostCalls(
+                IAsyncEnumerable<ServerEvent> turn,
+                [EnumeratorCancellation] CancellationToken token)
+            {
+                await foreach (var closed in hostToolTurns.CloseWaitingAsync(
+                    "A deferred approval's turn ran on this conversation first, so this call was closed without an answer.", token))
+                {
+                    yield return closed;
+                }
+
+                await foreach (var evt in turn.WithCancellation(token))
+                {
+                    yield return evt;
+                }
+            }
+
             var logger = NullLogger<AgentServerRunner>.Instance;
             var runner = new AgentServerRunner(ProcessMessage, logger, hitlBridge: _hitlBridge)
             {
@@ -514,17 +530,24 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
             {
                 // A deferred request's answer (or expiry) opens a turn that runs the call; with deferAfterSeconds unset
                 // the bridge never defers and this is never called
-                runner.DeferredAnswerTurn = (answer, token) => DeferredApprovalTurn
-                    .RunAsync(agentLoop, answer, hitl, recorder, created.Loop.Tools, created.Pipeline, token)
-                    .ToServerEvents(pricing, executionLog, awaitingInput, token);
+                // It runs on the same conversation: calls a turn still holds for the client's tools are closed as failed first
+                // (an unanswered call would make the next model request invalid, and the client's late answer would follow
+                // the deferred turn's reply)
+                runner.DeferredAnswerTurn = (answer, token) => AfterClosingHostCalls(
+                    DeferredApprovalTurn
+                        .RunAsync(agentLoop, answer, hitl, recorder, created.Loop.Tools, created.Pipeline, token)
+                        .ToServerEvents(pricing, executionLog, awaitingInput, token),
+                    token);
 
                 // The answer to a released call's question sends the call again and tells the model; with
-                // mcp.elicitation.deferAfterSeconds unset no call is released and this is never called
+                // mcp.elicitation.deferAfterSeconds unset no call is released and this is never called. It runs on the same
+                // conversation, so held host calls are closed first here too.
                 if (_pluginManager is { } manager)
                 {
                     var releasedCallTurn = ReleasedCallWiring.Turn(agentLoop, hitl, manager, recorder, _toolCallPolicy, Console.Error);
-                    runner.AwaitingInputTurn = (answer, token) => releasedCallTurn(answer, token)
-                        .ToServerEvents(pricing, executionLog, awaitingInput, token);
+                    runner.AwaitingInputTurn = (answer, token) => AfterClosingHostCalls(
+                        releasedCallTurn(answer, token).ToServerEvents(pricing, executionLog, awaitingInput, token),
+                        token);
                 }
             }
             if (pendingInputs.Count > 0 && _hitlBridge is { } inputBridge)

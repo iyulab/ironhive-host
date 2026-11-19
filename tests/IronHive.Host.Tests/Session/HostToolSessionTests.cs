@@ -107,6 +107,8 @@ public sealed class HostToolSessionTests : IDisposable
         calls.Should().BeEquivalentTo(["s1", "h1"]);
         ResultIds(history).Should().BeEquivalentTo(["s1", "h1"], "each call is answered once, none twice");
         HistoryRepair.CloseUnansweredCalls(history, skipCallIds: []).Should().BeSameAs(history, "every result follows its call - nothing is left for the restore to close");
+        history.SelectMany(m => m.Contents.OfType<FunctionResultContent>()).Single(r => r.CallId == "s1").Result!.ToString()
+            .Should().Contain("None of these calls was run", "the server call was not run, and the transcript says so as the model was told - not an empty result");
     }
 
     [Fact]
