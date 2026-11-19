@@ -77,10 +77,28 @@ public sealed class HostToolSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task TextTheModelWroteBesideAHeldCall_ComesBeforeTheCall_SoTheResultFollowsIt()
+    {
+        var (turns, sessions, session, _) = await StartAsync(
+            ScriptedChatClient.SaysThenCalls("Let me check the page.", ("c1", "read_page")), ScriptedChatClient.Says("It says hello."));
+
+        await Drain(turns.RunAsync(Asking("read it"), TestContext.Current.CancellationToken));
+        await Drain(turns.ContinueAsync(new ToolResultRequest([new HostToolResult("c1", "page text")]), TestContext.Current.CancellationToken));
+        var history = await sessions.RestoreContextAsync(session, TestContext.Current.CancellationToken);
+
+        var callAt = history.ToList().FindIndex(m => m.Contents.OfType<FunctionCallContent>().Any());
+        callAt.Should().BeGreaterThan(0);
+        history[callAt - 1].Text.Should().Be("Let me check the page.", "the text precedes the call it introduced");
+        history[callAt + 1].Role.Should().Be(ChatRole.Tool, "the result is the very next message after its call");
+        ResultIds(history).Should().Equal("c1");
+        HistoryRepair.CloseUnansweredCalls(history, skipCallIds: []).Should().BeSameAs(history, "nothing is left open to close");
+    }
+
+    [Fact]
     public async Task AMixedRoundClosedByTheHost_LeavesEveryCallWithExactlyOneResultInTheTranscript()
     {
         var (turns, sessions, session, _) = await StartAsync(
-            ScriptedChatClient.Calls(("s1", "server_tool"), ("h1", "read_page")), ScriptedChatClient.Says("separately then"));
+            ScriptedChatClient.SaysThenCalls("I will do both.", ("s1", "server_tool"), ("h1", "read_page")), ScriptedChatClient.Says("separately then"));
 
         await Drain(turns.RunAsync(Asking("both"), TestContext.Current.CancellationToken));
         var history = await sessions.RestoreContextAsync(session, TestContext.Current.CancellationToken);
@@ -88,6 +106,7 @@ public sealed class HostToolSessionTests : IDisposable
         var calls = history.SelectMany(m => m.Contents.OfType<FunctionCallContent>()).Select(c => c.CallId).ToList();
         calls.Should().BeEquivalentTo(["s1", "h1"]);
         ResultIds(history).Should().BeEquivalentTo(["s1", "h1"], "each call is answered once, none twice");
+        HistoryRepair.CloseUnansweredCalls(history, skipCallIds: []).Should().BeSameAs(history, "every result follows its call - nothing is left for the restore to close");
     }
 
     [Fact]

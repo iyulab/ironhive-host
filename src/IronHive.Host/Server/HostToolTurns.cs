@@ -36,8 +36,9 @@ public sealed class HostToolTurns
     private readonly IAgentLoop _loop;
     private readonly Func<IAsyncEnumerable<AgentResponseChunk>, CancellationToken, IAsyncEnumerable<ServerEvent>> _toEvents;
     private readonly SessionTurnRecorder? _recorder;
-    // Turns run one at a time, but a cancel is handled while no turn runs (it reads and clears this beside the reader loop)
-    private volatile Waiting? _waiting;
+    // Turns run one at a time, but a cancel is handled on the reader loop while a queued tool_result may be starting: both
+    // read and clear this, so the wait is TAKEN atomically (Interlocked) and the loser reports nothing pending.
+    private Waiting? _waiting;
 
     /// <param name="loop">The session's loop; its registered tools (<see cref="IAgentLoop.Tools"/>, read again for every turn - an
     /// MCP server can add or drop tools while the session runs) are what <c>tool_names</c> selects from and the names a
@@ -58,7 +59,7 @@ public sealed class HostToolTurns
     }
 
     /// <summary>A turn ended <see cref="StopReasons.AwaitingHostTools"/> and its calls are not answered yet.</summary>
-    public bool IsAwaiting => _waiting is not null;
+    public bool IsAwaiting => Volatile.Read(ref _waiting) is not null;
 
     private sealed record PendingCall(string CallId, string Tool, bool HostRun);
 
@@ -75,7 +76,7 @@ public sealed class HostToolTurns
     {
         ArgumentNullException.ThrowIfNull(message);
 
-        if (_waiting is { } pending)
+        if (Volatile.Read(ref _waiting) is { } pending)
         {
             yield return new ErrorEvent(
                 $"A turn is waiting for the client's tools ({string.Join(", ", pending.Calls.Select(c => c.CallId))}). Answer them with a tool_result " +
@@ -130,12 +131,9 @@ public sealed class HostToolTurns
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        if (_waiting is not { } waiting)
+        if (Volatile.Read(ref _waiting) is not { } waiting)
         {
-            yield return new ErrorEvent("No turn is waiting for the client's tools, so a tool_result has nothing to answer.")
-            {
-                Code = ErrorCodes.NoPendingHostTools,
-            };
+            yield return NoPendingHostTools();
             yield break;
         }
 
@@ -146,7 +144,13 @@ public sealed class HostToolTurns
             yield break;
         }
 
-        _waiting = null;
+        // Take the wait: a cancel handled on the reader loop may have closed it since it was read
+        if (!ReferenceEquals(Interlocked.CompareExchange(ref _waiting, null, waiting), waiting))
+        {
+            yield return NoPendingHostTools();
+            yield break;
+        }
+
         if (_recorder is not null)
         {
             _recorder.HostToolNames = waiting.HostToolNames;
@@ -167,12 +171,12 @@ public sealed class HostToolTurns
     /// </summary>
     public async IAsyncEnumerable<ServerEvent> CancelAsync([EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        if (_waiting is not { } waiting)
+        // Take the wait (the loser of a race with a queued tool_result finds nothing and writes nothing)
+        if (Interlocked.Exchange(ref _waiting, null) is not { } waiting)
         {
             yield break;
         }
 
-        _waiting = null;
         await AppendResultsAsync([.. waiting.Calls.Select(c => (c.CallId, CancelledText, true, true))], cancellationToken);
         foreach (var call in waiting.Calls)
         {
@@ -226,7 +230,7 @@ public sealed class HostToolTurns
             var pending = started.Where(c => !ended.Contains(c.CallId)).ToList();
             if (end is { StopReason: StopReasons.AwaitingHostTools } && pending.Count > 0 && pending.All(c => c.HostRun))
             {
-                _waiting = new Waiting(options, hostToolNames, pending);
+                Volatile.Write(ref _waiting, new Waiting(options, hostToolNames, pending));
             }
             else if (end is { StopReason: StopReasons.StepLimit } && pending.Any(c => c.HostRun) && pending.Any(c => !c.HostRun))
             {
@@ -259,6 +263,11 @@ public sealed class HostToolTurns
             yield break;
         }
     }
+
+    private static ErrorEvent NoPendingHostTools() => new("No turn is waiting for the client's tools, so a tool_result has nothing to answer.")
+    {
+        Code = ErrorCodes.NoPendingHostTools,
+    };
 
     private IAsyncEnumerable<ServerEvent> Continue(ChatOptions? options, CancellationToken cancellationToken)
     {

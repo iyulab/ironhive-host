@@ -148,6 +148,43 @@ public class HostToolsWireTests
     }
 
     [Fact]
+    public async Task AToolResultAndACancelSentBackToBack_NeverAnswerTheSameCallTwice()
+    {
+        // Both orders are legitimate - the answer reaches the model, or the cancel closes the call and the answer finds nothing
+        // waiting - but a call must never get two results (a provider refuses a history with two). Many rounds, as it is a race.
+        var answered = 0;
+        var cancelled = 0;
+        for (var round = 0; round < 40; round++)
+        {
+            var (runner, model) = Wire(ScriptedChatClient.Calls(("c1", "read_page")), ScriptedChatClient.Says("done"));
+
+            var events = await DriveGated(runner,
+                (Declare, Always),
+                ("""{"type":"tool_result","results":[{"call_id":"c1","output":"late answer"}]}""", TurnAwaiting),
+                ("""{"type":"cancel"}""", Always),
+                (Shutdown, Always));
+
+            foreach (var request in model.Requests)
+            {
+                request.SelectMany(m => m.Contents.OfType<FunctionResultContent>()).GroupBy(r => r.CallId)
+                    .Should().OnlyContain(g => g.Count() == 1, "one result per call in every request the model saw");
+            }
+
+            events.OfType<ErrorEvent>().Should().OnlyContain(e => e.Code == ErrorCodes.NoPendingHostTools);
+            if (model.Requests.Count > 1)
+            {
+                answered++;
+            }
+            else
+            {
+                cancelled++;
+            }
+        }
+
+        (answered + cancelled).Should().Be(40);
+    }
+
+    [Fact]
     public async Task ACancelWithNothingWaiting_WritesNothingNew()
     {
         var (runner, _) = Wire();

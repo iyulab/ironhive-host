@@ -48,6 +48,14 @@ internal sealed class ScriptedChatClient(params ChatResponse[] script) : IChatCl
             Usage = new UsageDetails { InputTokenCount = 10, OutputTokenCount = 5 },
         };
 
+    /// <summary>A model round that writes some text and then calls the named tools (id, name).</summary>
+    public static ChatResponse SaysThenCalls(string text, params (string Id, string Name)[] calls) =>
+        new(new ChatMessage(ChatRole.Assistant,
+            [new TextContent(text), .. calls.Select(c => (AIContent)new FunctionCallContent(c.Id, c.Name, new Dictionary<string, object?>()))]))
+        {
+            Usage = new UsageDetails { InputTokenCount = 10, OutputTokenCount = 5 },
+        };
+
     /// <summary>A model round that answers with text.</summary>
     public static ChatResponse Says(string text) =>
         new(new ChatMessage(ChatRole.Assistant, text))

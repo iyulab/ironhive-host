@@ -272,6 +272,14 @@ public sealed class SessionTurnRecorder : IApprovalWaitLog, IAwaitingInputLog
 
                 if (chunk.Turn is not null)
                 {
+                    // The text the model wrote beside a call the client holds belongs BEFORE that call: the call stays open
+                    // until the client answers, and its result must be the next message after it - text written after the
+                    // tool use (as the turn's text normally is) would come between them.
+                    if (chunk.Turn.ToolCalls.Any(c => c.Success is null && HostToolNames.Contains(c.ToolName)))
+                    {
+                        await FlushTurnTextAsync(cancellationToken);
+                    }
+
                     foreach (var call in chunk.Turn.ToolCalls)
                     {
                         if (FirstTime(call))
@@ -308,6 +316,25 @@ public sealed class SessionTurnRecorder : IApprovalWaitLog, IAwaitingInputLog
             {
                 await _sessions.SaveAssistantMessageAsync(Session, text, CancellationToken.None);
             }
+        }
+    }
+
+    // Writes the text the turn has produced so far as an assistant message of its own
+    private async Task FlushTurnTextAsync(CancellationToken cancellationToken)
+    {
+        string? text = null;
+        lock (_state)
+        {
+            if (_turnText.Length > 0)
+            {
+                text = _turnText.ToString();
+                _turnText.Clear();
+            }
+        }
+
+        if (text is not null)
+        {
+            await _sessions.SaveAssistantMessageAsync(Session, text, cancellationToken);
         }
     }
 

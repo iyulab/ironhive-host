@@ -273,9 +273,22 @@ public partial class AgentServerRunner
                     // already ended. Nothing is written when nothing waits.
                     if (HostToolCancelTurn is { } closeHostTools)
                     {
-                        await foreach (var closed in closeHostTools(ct))
+                        try
                         {
-                            await WriteSerializedAsync(output, writeLock, closed, CancellationToken.None);
+                            await foreach (var closed in closeHostTools(ct))
+                            {
+                                await WriteSerializedAsync(output, writeLock, closed, CancellationToken.None);
+                            }
+                        }
+                        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                        {
+                            // The server is stopping
+                        }
+                        catch (Exception ex)
+                        {
+                            // A failure here must not end the reader loop: the client hears about it and the session goes on
+                            LogAgentProcessingError(ex);
+                            await WriteSerializedAsync(output, writeLock, TurnFailures.ToErrorEvent(ex, _errorClassifier), CancellationToken.None);
                         }
                     }
 

@@ -380,9 +380,22 @@ public sealed partial class AgentHttpRunner : IDisposable
                 // already ended. Nothing is written when nothing waits.
                 if (HostToolCancelTurn is { } closeHostTools)
                 {
-                    await foreach (var closed in closeHostTools(ct))
+                    try
                     {
-                        await PostEventAsync(closed, CancellationToken.None);
+                        await foreach (var closed in closeHostTools(ct))
+                        {
+                            await PostEventAsync(closed, CancellationToken.None);
+                        }
+                    }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                    {
+                        // The runner is stopping
+                    }
+                    catch (Exception ex)
+                    {
+                        // A failure here must not end the inbox loop: the client hears about it and the session goes on
+                        LogAgentProcessingError(ex);
+                        await PostEventAsync(TurnFailures.ToErrorEvent(ex, _errorClassifier), CancellationToken.None);
                     }
                 }
 
