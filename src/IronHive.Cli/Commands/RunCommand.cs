@@ -470,29 +470,29 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
             // A call released to wait for the person's answer is reported as awaiting_input, not as a finished tool
             Func<string?, bool>? awaitingInput = _hitlBridge is { } released ? released.IsAwaitingInput : null;
 
+            // A turn: per-turn options become the loop's override for this turn only (a request without them runs on the
+            // loop's configuration; an unknown tool name or an unusable declaration throws and reaches the client as an
+            // ErrorEvent - never a silent drop), and tools the client declares make the turn able to end awaiting them.
+            var hostToolTurns = new HostToolTurns(
+                agentLoop, created.Loop.Tools, (chunks, token) => chunks.ToServerEvents(pricing, executionLog, awaitingInput, token), recorder);
+
             async IAsyncEnumerable<ServerEvent> ProcessMessage(
                 UserMessageRequest msg,
                 [EnumeratorCancellation] CancellationToken token)
             {
-                // Per-turn options become the loop's override for this turn only; a request without
-                // them runs on the loop's configuration. Unknown tool names throw here and reach the
-                // client as an ErrorEvent (the runner turns exceptions into one) — never a silent drop.
-                var overrideOptions = TurnOptionsMapper.ToChatOptions(msg.Options, created.Loop.Tools);
-
-                var turn = agentLoop.RunStreamingAsync(msg.Content, overrideOptions, token);
-                if (recorder is not null)
-                {
-                    turn = recorder.RecordAsync(msg.Content, turn, token);
-                }
-
-                await foreach (var evt in turn.ToServerEvents(pricing, executionLog, awaitingInput, token))
+                await foreach (var evt in hostToolTurns.RunAsync(msg, token))
                 {
                     yield return evt;
                 }
             }
 
             var logger = NullLogger<AgentServerRunner>.Instance;
-            var runner = new AgentServerRunner(ProcessMessage, logger, hitlBridge: _hitlBridge);
+            var runner = new AgentServerRunner(ProcessMessage, logger, hitlBridge: _hitlBridge)
+            {
+                // The client answers the calls of a turn that ended awaiting its tools; a cancel closes them
+                HostToolResultTurn = (request, token) => hostToolTurns.ContinueAsync(request, token),
+                HostToolCancelTurn = token => hostToolTurns.CancelAsync(token),
+            };
             if (_sessionManager is not null)
             {
                 // Earlier conversations: a client lists the stored sessions and reads one, beside the running turn

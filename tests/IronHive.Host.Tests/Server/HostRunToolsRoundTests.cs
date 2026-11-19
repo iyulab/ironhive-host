@@ -1,6 +1,6 @@
-using System.Runtime.CompilerServices;
 using IronHive.Agent.Loop;
 using IronHive.Host.Config;
+using IronHive.Host.Tests.Mocks;
 using IronHive.Host.Tools;
 using Microsoft.Extensions.AI;
 
@@ -13,42 +13,6 @@ namespace IronHive.Host.Tests.Server;
 /// </summary>
 public class HostRunToolsRoundTests
 {
-    private sealed class ScriptedChatClient(params ChatResponse[] script) : IChatClient
-    {
-        private readonly Queue<ChatResponse> _script = new(script);
-
-        public List<List<ChatMessage>> Requests { get; } = [];
-
-        public List<IList<AITool>?> OfferedTools { get; } = [];
-
-        public Task<ChatResponse> GetResponseAsync(
-            IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
-        {
-            Requests.Add([.. messages]);
-            OfferedTools.Add(options?.Tools is null ? null : [.. options.Tools]);
-            return Task.FromResult(_script.Count > 0 ? _script.Dequeue() : throw new InvalidOperationException("The script is used up."));
-        }
-
-        public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
-            IEnumerable<ChatMessage> messages, ChatOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
-        {
-            var response = await GetResponseAsync(messages, options, cancellationToken);
-            foreach (var update in response.ToChatResponseUpdates())
-            {
-                yield return update;
-            }
-        }
-
-        public object? GetService(Type serviceType, object? serviceKey = null) => serviceType.IsInstanceOfType(this) ? this : null;
-
-        public void Dispose()
-        {
-        }
-    }
-
-    private static ChatResponse Calls(params (string Id, string Name)[] calls) =>
-        new(new ChatMessage(ChatRole.Assistant, [.. calls.Select(c => (AIContent)new FunctionCallContent(c.Id, c.Name, new Dictionary<string, object?>()))]));
-
     private static (AgentLoop Loop, ScriptedChatClient Model, List<string> ServerRuns, ChatOptions Turn) Build(params ChatResponse[] script)
     {
         var serverRuns = new List<string>();
@@ -68,7 +32,7 @@ public class HostRunToolsRoundTests
     [Fact]
     public async Task ARoundOfOnlyHostRunCalls_StopsAwaitingHostTools_AndTheStreamedTurnSaysSo()
     {
-        var (loop, model, serverRuns, turn) = Build(Calls(("c1", "host_tool")));
+        var (loop, model, serverRuns, turn) = Build(ScriptedChatClient.Calls(("c1", "host_tool")));
 
         AgentResponseChunk? last = null;
         await foreach (var chunk in loop.RunStreamingAsync("read the page", turn, TestContext.Current.CancellationToken))
@@ -91,7 +55,7 @@ public class HostRunToolsRoundTests
     [Fact]
     public async Task AMixedRound_IsReturnedWhole_NeitherCallRuns_AndBothStayUnanswered()
     {
-        var (loop, model, serverRuns, turn) = Build(Calls(("s1", "server_tool"), ("h1", "host_tool")));
+        var (loop, model, serverRuns, turn) = Build(ScriptedChatClient.Calls(("s1", "server_tool"), ("h1", "host_tool")));
 
         AgentResponseChunk? last = null;
         await foreach (var chunk in loop.RunStreamingAsync("do both", turn, TestContext.Current.CancellationToken))

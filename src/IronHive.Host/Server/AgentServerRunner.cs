@@ -88,6 +88,14 @@ public partial class AgentServerRunner
     /// </summary>
     public Func<ToolResultRequest, CancellationToken, IAsyncEnumerable<ServerEvent>>? HostToolResultTurn { get; set; }
 
+    /// <summary>
+    /// Closes the calls a turn left waiting for the client's tools when the client sends a <see cref="CancelRequest"/> - there
+    /// is no running turn for the cancel to stop, and an unanswered call would leave the conversation invalid. It runs behind
+    /// the queued turns and writes its events (a failed <see cref="ToolEndEvent"/> per call); with nothing waiting it writes
+    /// none. Typically <see cref="HostToolTurns.CancelAsync"/>.
+    /// </summary>
+    public Func<CancellationToken, IAsyncEnumerable<ServerEvent>>? HostToolCancelTurn { get; set; }
+
     // Set when the server stops while a turn waits for an approval the session keeps: that turn ends as suspended
     private volatile bool _suspending;
 
@@ -259,6 +267,18 @@ public partial class AgentServerRunner
                 if (request is CancelRequest)
                 {
                     turns.CancelCurrent();
+
+                    // A turn waiting for the client's tools has no running turn to cancel: its calls are closed as failed right
+                    // here (no turn is running, so nothing interleaves) and the client gets no turn_end for it - the turn
+                    // already ended. Nothing is written when nothing waits.
+                    if (HostToolCancelTurn is { } closeHostTools)
+                    {
+                        await foreach (var closed in closeHostTools(ct))
+                        {
+                            await WriteSerializedAsync(output, writeLock, closed, CancellationToken.None);
+                        }
+                    }
+
                     continue;
                 }
 

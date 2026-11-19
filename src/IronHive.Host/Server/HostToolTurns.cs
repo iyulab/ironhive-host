@@ -37,7 +37,8 @@ public sealed class HostToolTurns
     private readonly IReadOnlyCollection<AITool> _registeredTools;
     private readonly Func<IAsyncEnumerable<AgentResponseChunk>, CancellationToken, IAsyncEnumerable<ServerEvent>> _toEvents;
     private readonly SessionTurnRecorder? _recorder;
-    private Waiting? _waiting;
+    // Turns run one at a time, but a cancel is handled while no turn runs (it reads and clears this beside the reader loop)
+    private volatile Waiting? _waiting;
 
     /// <param name="loop">The session's loop.</param>
     /// <param name="registeredTools">The tools the host registered on the loop; the names a declaration may not take.</param>
@@ -271,7 +272,7 @@ public sealed class HostToolTurns
         })]);
         var history = _loop.History.ToList();
         history.Add(message);
-        _loop.InitializeHistory(history);
+        await _loop.InitializeHistoryAsync(history, cancellationToken);
 
         if (_recorder is not null)
         {
