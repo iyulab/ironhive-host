@@ -112,6 +112,13 @@ public sealed class SessionTurnRecorder : IApprovalWaitLog, IAwaitingInputLog
     internal Task WriteOutcomeNoteAsync(string note) => _sessions.SaveUserMessageAsync(Session, note, CancellationToken.None);
 
     /// <summary>
+    /// The tools the client declared for the turn being recorded (<see cref="HostToolTurns"/> sets it before each turn). A call to
+    /// one of them that ends the turn without an outcome is written as a tool use only; its result follows through
+    /// <see cref="WriteHostResultAsync"/>.
+    /// </summary>
+    public IReadOnlySet<string> HostToolNames { get; set; } = new HashSet<string>(StringComparer.Ordinal);
+
+    /// <summary>
     /// Writes the result a client gave for a call it runs itself (<see cref="HostToolTurns"/>), or the failure the host
     /// closed the call with, before the turn continues - so the stored conversation has an answer for every call.
     /// </summary>
@@ -317,6 +324,13 @@ public sealed class SessionTurnRecorder : IApprovalWaitLog, IAwaitingInputLog
         if (!announced)
         {
             await _sessions.SaveToolUseAsync(Session, call.ToolName, call.Arguments, toolUseId, cancellationToken);
+        }
+
+        // A call the client runs is still open when its turn ends: its result is written when the client answers
+        // (WriteHostResultAsync), not as an empty one now - that would answer the call twice.
+        if (call.Success is null && HostToolNames.Contains(call.ToolName))
+        {
+            return;
         }
 
         // Success is null when the outcome is unknown (no function-invocation middleware) — only an explicit false is an error;

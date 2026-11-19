@@ -91,6 +91,10 @@ public sealed class HostToolTurns
 
         var options = TurnOptionsMapper.ToChatOptions(message.Options, _registeredTools);
         var hostToolNames = (message.Options?.HostTools ?? []).Where(t => t is not null).Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
+        if (_recorder is not null)
+        {
+            _recorder.HostToolNames = hostToolNames;
+        }
 
         IAsyncEnumerable<ServerEvent> Start()
         {
@@ -145,8 +149,13 @@ public sealed class HostToolTurns
         }
 
         _waiting = null;
+        if (_recorder is not null)
+        {
+            _recorder.HostToolNames = waiting.HostToolNames;
+        }
+
         var byId = results.ToDictionary(r => r.CallId, StringComparer.Ordinal);
-        await AppendResultsAsync(waiting.Calls.Select(c => (c.CallId, byId[c.CallId].Output, byId[c.CallId].IsError)).ToList(), cancellationToken);
+        await AppendResultsAsync(waiting.Calls.Select(c => (c.CallId, byId[c.CallId].Output, byId[c.CallId].IsError, true)).ToList(), cancellationToken);
 
         await foreach (var evt in Rounds(() => Continue(waiting.Options, cancellationToken), waiting.Options, waiting.HostToolNames, cancellationToken))
         {
@@ -166,7 +175,7 @@ public sealed class HostToolTurns
         }
 
         _waiting = null;
-        await AppendResultsAsync([.. waiting.Calls.Select(c => (c.CallId, CancelledText, true))], cancellationToken);
+        await AppendResultsAsync([.. waiting.Calls.Select(c => (c.CallId, CancelledText, true, true))], cancellationToken);
         foreach (var call in waiting.Calls)
         {
             yield return new ToolEndEvent(call.Tool, false, CancelledText, call.CallId);
@@ -223,10 +232,12 @@ public sealed class HostToolTurns
             }
             else if (end is { StopReason: StopReasons.StepLimit } && pending.Any(c => c.HostRun) && pending.Any(c => !c.HostRun))
             {
-                var closed = new List<(string CallId, string Text, bool IsError)>();
+                // Only the client's calls are open in the transcript (the server's were written with an empty result when the
+                // round ended); the model's history gets a result for every one of them.
+                var closed = new List<(string CallId, string Text, bool IsError, bool Record)>();
                 foreach (var call in pending)
                 {
-                    closed.Add((call.CallId, MixedRoundText, true));
+                    closed.Add((call.CallId, MixedRoundText, true, call.HostRun));
                 }
 
                 await AppendResultsAsync(closed, cancellationToken);
@@ -264,7 +275,7 @@ public sealed class HostToolTurns
 
     // The results go into the history as one tool message and into the session, in the order the model called them; a
     // failure carries an exception so providers with an error flag set it (the text the model reads is the result).
-    private async Task AppendResultsAsync(IReadOnlyList<(string CallId, string Output, bool IsError)> results, CancellationToken cancellationToken)
+    private async Task AppendResultsAsync(IReadOnlyList<(string CallId, string Output, bool IsError, bool Record)> results, CancellationToken cancellationToken)
     {
         var message = new ChatMessage(ChatRole.Tool, [.. results.Select(r => (AIContent)new FunctionResultContent(r.CallId, r.Output)
         {
@@ -276,9 +287,12 @@ public sealed class HostToolTurns
 
         if (_recorder is not null)
         {
-            foreach (var (callId, output, isError) in results)
+            foreach (var (callId, output, isError, record) in results)
             {
-                await _recorder.WriteHostResultAsync(callId, output, isError, cancellationToken);
+                if (record)
+                {
+                    await _recorder.WriteHostResultAsync(callId, output, isError, cancellationToken);
+                }
             }
         }
     }

@@ -432,6 +432,13 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
                 var session = await _sessionManager.OpenSessionAsync(
                     sessionId, Directory.GetCurrentDirectory(), settings.Model ?? "default", ct);
                 var history = await _sessionManager.RestoreContextAsync(session, ct);
+                var waits = _hitlBridge is not null ? await _sessionManager.GetPendingApprovalsAsync(session, ct) : [];
+                var waitingInputs = _hitlBridge is not null ? await _sessionManager.GetPendingAwaitingInputsAsync(session, ct) : [];
+
+                // A call nobody answered (the server stopped while a turn waited for the client's tools) is closed as failed so
+                // the next request is valid; the calls of approval waits and of questions put to the person stay open - the resume
+                // below finishes them.
+                history = HistoryRepair.CloseUnansweredCalls(history, waits.Select(w => w.ToolUseId).Concat(waitingInputs.Select(w => w.ToolUseId)));
                 if (history.Count > 0)
                 {
                     await agentLoop.InitializeHistoryAsync(history, ct);
@@ -443,8 +450,8 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
                     // Approval waits are written to the session, so a restart can offer them again and finish the turn
                     _hitlBridge.WaitLog = recorder;
                     _hitlBridge.AwaitingLog = recorder;
-                    pending = await _sessionManager.GetPendingApprovalsAsync(session, ct);
-                    pendingInputs = await _sessionManager.GetPendingAwaitingInputsAsync(session, ct);
+                    pending = waits;
+                    pendingInputs = waitingInputs;
                 }
             }
 
