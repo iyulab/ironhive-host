@@ -225,6 +225,68 @@ public class AgentHttpRunnerTests
         yield return new TurnEndEvent();
     }
 
+    [Fact]
+    public async Task ToolResult_WithoutAHostToolHandler_IsPostedAsNotSupported_AndTheRunnerKeepsServing()
+    {
+        var host = new FakeHost(Inbox(
+            """data: {"type":"tool_result","results":[{"call_id":"c1","output":"x"}]}""",
+            """data: {"type":"user_message","content":"still here"}""",
+            """data: {"type":"shutdown"}"""));
+        var messages = new ConcurrentQueue<string>();
+        using var runner = CreateRunner(host, messages);
+
+        await runner.RunAsync(TestContext.Current.CancellationToken);
+
+        messages.Should().Equal("still here");
+        host.PostedEvents.Should().ContainSingle(e => e.Contains("\"not_supported\"", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ToolResult_WithAHostToolHandler_RunsItsTurn_AndCancelClosesWaitingCallsInline()
+    {
+        // The cancel arrives after the continued turn has finished: a cancel cancels the turn that is queued or running, so
+        // one sent in the same breath as the tool_result would end it before it ran.
+        var continuedTurnDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var host = new FakeHost(
+            Inbox("""data: {"type":"tool_result","results":[{"call_id":"c1","output":"page text"}]}"""),
+            new Func<Task<string>>(async () =>
+            {
+                await continuedTurnDone.Task;
+                return (string)Inbox("""data: {"type":"cancel"}""", """data: {"type":"shutdown"}""");
+            }));
+        using var runner = CreateRunner(host, new ConcurrentQueue<string>());
+        var received = new ConcurrentQueue<string>();
+        runner.HostToolResultTurn = (request, ct) =>
+        {
+            received.Enqueue(request.Results[0].Output);
+            return Continued(continuedTurnDone, ct);
+        };
+        runner.HostToolCancelTurn = ct => OneEvent(new ToolEndEvent("read_page", false, "cancelled", "c9"), ct);
+
+        await runner.RunAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        received.Should().Equal("page text");
+        host.PostedEvents.Should().Contain(e => e.Contains("continued", StringComparison.Ordinal));
+        host.PostedEvents.Should().Contain(e => e.Contains("\"tool_end\"", StringComparison.Ordinal) && e.Contains("c9", StringComparison.Ordinal));
+    }
+
+    private static async IAsyncEnumerable<ServerEvent> Continued(TaskCompletionSource done, [EnumeratorCancellation] CancellationToken ct)
+    {
+        await Task.Yield();
+        ct.ThrowIfCancellationRequested();
+        yield return new TextDeltaEvent("continued");
+
+        // Resumed once the consumer has taken the event on, so it has been posted
+        done.TrySetResult();
+    }
+
+    private static async IAsyncEnumerable<ServerEvent> OneEvent(ServerEvent evt, [EnumeratorCancellation] CancellationToken ct)
+    {
+        await Task.Yield();
+        ct.ThrowIfCancellationRequested();
+        yield return evt;
+    }
+
     private static AgentHttpRunner CreateRunner(FakeHost host, ConcurrentQueue<string> messages)
         => new("http://agent-host.test", "s1", (msg, ct) => Echo(msg, messages, ct), NullLogger<AgentHttpRunner>.Instance,
             httpHandler: host)
@@ -281,6 +343,10 @@ public class AgentHttpRunnerTests
                 string body => new HttpResponseMessage(HttpStatusCode.OK)
                 {
                     Content = new StringContent(body, Encoding.UTF8, "text/event-stream"),
+                },
+                Func<Task<string>> gated => new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(await gated(), Encoding.UTF8, "text/event-stream"),
                 },
                 var other => throw new InvalidOperationException($"Unexpected reply {other}"),
             };
