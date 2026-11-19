@@ -1,0 +1,349 @@
+using System.Runtime.CompilerServices;
+using IronHive.Agent.Loop;
+using IronHive.Host.Protocol;
+using IronHive.Host.Session;
+using Microsoft.Extensions.AI;
+
+namespace IronHive.Host.Server;
+
+/// <summary>
+/// Turns that offer the model tools the client runs (<see cref="TurnOptions.HostTools"/>): the turn ends
+/// <see cref="StopReasons.AwaitingHostTools"/> with the calls pending, the client answers every one of them in a single
+/// <see cref="ToolResultRequest"/>, and the turn goes on - on the same agent loop, history and recorder as any other turn.
+/// </summary>
+/// <remarks>
+/// <para>One instance serves one session. Turns run one at a time (the runners queue them), so the state needs no lock.</para>
+/// <para>
+/// What it adds on top of a plain turn, all at the event level so the runners and the event mapper stay as they are:
+/// it marks the calls of declared tools (<see cref="ToolStartEvent.HostRun"/>); it remembers the waiting turn's options, so
+/// the continuation offers the same declarations; it refuses what does not fit the wait without losing the wait
+/// (<see cref="ErrorCodes.NoPendingHostTools"/>, <see cref="ErrorCodes.HostResultsMismatch"/>,
+/// <see cref="ErrorCodes.HostToolsPending"/>); and it closes a round that mixed a tool the server runs with a tool the
+/// client runs - the agent returns such a round whole, none of its calls run - by answering every call of it with a
+/// <see cref="ToolRefusalCodes.MixedRound"/> failure and going on in the same turn, so the model calls them in separate rounds.
+/// </para>
+/// </remarks>
+public sealed class HostToolTurns
+{
+    /// <summary>How many mixed rounds one turn closes before it ends as a step limit instead of going on.</summary>
+    private const int MaxMixedRoundClosings = 3;
+
+    private const string MixedRoundText =
+        "None of these calls was run: a round may call tools the server runs or tools the client runs, not both. Call them in separate rounds.";
+
+    private const string CancelledText = "The client cancelled before it answered this call.";
+
+    private readonly IAgentLoop _loop;
+    private readonly IReadOnlyCollection<AITool> _registeredTools;
+    private readonly Func<IAsyncEnumerable<AgentResponseChunk>, CancellationToken, IAsyncEnumerable<ServerEvent>> _toEvents;
+    private readonly SessionTurnRecorder? _recorder;
+    private Waiting? _waiting;
+
+    /// <param name="loop">The session's loop.</param>
+    /// <param name="registeredTools">The tools the host registered on the loop; the names a declaration may not take.</param>
+    /// <param name="toEvents">Turns the loop's chunks into the events the client reads (the host's mapper, with its pricing and
+    /// execution log).</param>
+    /// <param name="recorder">The session's recorder, when the session is recorded.</param>
+    public HostToolTurns(
+        IAgentLoop loop,
+        IReadOnlyCollection<AITool> registeredTools,
+        Func<IAsyncEnumerable<AgentResponseChunk>, CancellationToken, IAsyncEnumerable<ServerEvent>> toEvents,
+        SessionTurnRecorder? recorder = null)
+    {
+        ArgumentNullException.ThrowIfNull(loop);
+        ArgumentNullException.ThrowIfNull(registeredTools);
+        ArgumentNullException.ThrowIfNull(toEvents);
+        _loop = loop;
+        _registeredTools = registeredTools;
+        _toEvents = toEvents;
+        _recorder = recorder;
+    }
+
+    /// <summary>A turn ended <see cref="StopReasons.AwaitingHostTools"/> and its calls are not answered yet.</summary>
+    public bool IsAwaiting => _waiting is not null;
+
+    private sealed record PendingCall(string CallId, string Tool, bool HostRun);
+
+    private sealed record Waiting(ChatOptions? Options, IReadOnlySet<string> HostToolNames, IReadOnlyList<PendingCall> Calls);
+
+    private sealed class HostToolFailedException(string message) : Exception(message);
+
+    /// <summary>
+    /// Runs a user turn. While a turn waits for host tools the message is refused
+    /// (<see cref="ErrorCodes.HostToolsPending"/>) and the wait stays; a declaration the server cannot honour throws
+    /// <see cref="InvalidHostToolsException"/> before anything starts, as an unknown tool name does.
+    /// </summary>
+    public async IAsyncEnumerable<ServerEvent> RunAsync(UserMessageRequest message, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+
+        if (_waiting is { } pending)
+        {
+            yield return new ErrorEvent(
+                $"A turn is waiting for the client's tools ({string.Join(", ", pending.Calls.Select(c => c.CallId))}). Answer them with a tool_result " +
+                "(or cancel) before sending another message.")
+            {
+                Code = ErrorCodes.HostToolsPending,
+            };
+            yield break;
+        }
+
+        var options = TurnOptionsMapper.ToChatOptions(message.Options, _registeredTools);
+        var hostToolNames = (message.Options?.HostTools ?? []).Where(t => t is not null).Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
+
+        IAsyncEnumerable<ServerEvent> Start()
+        {
+            var chunks = _loop.RunStreamingAsync(message.Content, options, cancellationToken);
+            if (_recorder is not null)
+            {
+                chunks = _recorder.RecordAsync(message.Content, chunks, cancellationToken);
+            }
+
+            return _toEvents(chunks, cancellationToken);
+        }
+
+        // Nothing declared: the turn is exactly what it was before host tools existed.
+        if (hostToolNames.Count == 0)
+        {
+            await foreach (var evt in Start().WithCancellation(cancellationToken))
+            {
+                yield return evt;
+            }
+
+            yield break;
+        }
+
+        await foreach (var evt in Rounds(Start, options, hostToolNames, cancellationToken))
+        {
+            yield return evt;
+        }
+    }
+
+    /// <summary>
+    /// Takes the client's answer to the waiting turn's calls and continues that turn. A request that does not fit - nothing
+    /// waits, or the results are not exactly the pending calls - is refused with an <see cref="ErrorEvent"/> and the wait stays.
+    /// </summary>
+    public async IAsyncEnumerable<ServerEvent> ContinueAsync(ToolResultRequest request, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (_waiting is not { } waiting)
+        {
+            yield return new ErrorEvent("No turn is waiting for the client's tools, so a tool_result has nothing to answer.")
+            {
+                Code = ErrorCodes.NoPendingHostTools,
+            };
+            yield break;
+        }
+
+        var results = (request.Results ?? []).Where(r => r is not null).ToList();
+        if (Mismatch(waiting, request.Results ?? [], results) is { } problem)
+        {
+            yield return new ErrorEvent(problem) { Code = ErrorCodes.HostResultsMismatch };
+            yield break;
+        }
+
+        _waiting = null;
+        var byId = results.ToDictionary(r => r.CallId, StringComparer.Ordinal);
+        await AppendResultsAsync(waiting.Calls.Select(c => (c.CallId, byId[c.CallId].Output, byId[c.CallId].IsError)).ToList(), cancellationToken);
+
+        await foreach (var evt in Rounds(() => Continue(waiting.Options, cancellationToken), waiting.Options, waiting.HostToolNames, cancellationToken))
+        {
+            yield return evt;
+        }
+    }
+
+    /// <summary>
+    /// A client's cancel while calls are pending: they are closed as failed so the conversation stays valid, and the wait
+    /// ends. Nothing to do (no events) when nothing waits.
+    /// </summary>
+    public async IAsyncEnumerable<ServerEvent> CancelAsync([EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        if (_waiting is not { } waiting)
+        {
+            yield break;
+        }
+
+        _waiting = null;
+        await AppendResultsAsync([.. waiting.Calls.Select(c => (c.CallId, CancelledText, true))], cancellationToken);
+        foreach (var call in waiting.Calls)
+        {
+            yield return new ToolEndEvent(call.Tool, false, CancelledText, call.CallId);
+        }
+    }
+
+    // One turn as the client sees it: the rounds the agent returns, with a mixed round closed in between, ending in one
+    // TurnEndEvent that carries the sum of what the rounds cost.
+    private async IAsyncEnumerable<ServerEvent> Rounds(
+        Func<IAsyncEnumerable<ServerEvent>> first,
+        ChatOptions? options,
+        IReadOnlySet<string> hostToolNames,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var next = first;
+        TurnEndEvent? total = null;
+        var closings = 0;
+        while (true)
+        {
+            var started = new List<PendingCall>();
+            var ended = new HashSet<string>(StringComparer.Ordinal);
+            TurnEndEvent? end = null;
+            await foreach (var evt in next().WithCancellation(cancellationToken))
+            {
+                switch (evt)
+                {
+                    case ToolStartEvent { CallId: { } startedId } start:
+                        var hostRun = hostToolNames.Contains(start.Tool);
+                        started.Add(new PendingCall(startedId, start.Tool, hostRun));
+                        yield return hostRun ? start with { HostRun = true } : start;
+                        break;
+                    case ToolEndEvent { CallId: { } endedId }:
+                        ended.Add(endedId);
+                        yield return evt;
+                        break;
+                    case TurnEndEvent turnEnd:
+                        end = turnEnd; // held: the turn may go on
+                        break;
+                    default:
+                        yield return evt;
+                        break;
+                }
+            }
+
+            if (end is not null)
+            {
+                total = Merge(total, end);
+            }
+
+            var pending = started.Where(c => !ended.Contains(c.CallId)).ToList();
+            if (end is { StopReason: StopReasons.AwaitingHostTools } && pending.Count > 0 && pending.All(c => c.HostRun))
+            {
+                _waiting = new Waiting(options, hostToolNames, pending);
+            }
+            else if (end is { StopReason: StopReasons.StepLimit } && pending.Any(c => c.HostRun) && pending.Any(c => !c.HostRun))
+            {
+                var closed = new List<(string CallId, string Text, bool IsError)>();
+                foreach (var call in pending)
+                {
+                    closed.Add((call.CallId, MixedRoundText, true));
+                }
+
+                await AppendResultsAsync(closed, cancellationToken);
+                foreach (var call in pending)
+                {
+                    yield return new ToolEndEvent(call.Tool, false, MixedRoundText, call.CallId) { Refusal = ToolRefusalCodes.MixedRound };
+                }
+
+                if (closings++ < MaxMixedRoundClosings)
+                {
+                    next = () => Continue(options, cancellationToken);
+                    continue;
+                }
+            }
+
+            if (total is not null)
+            {
+                yield return total;
+            }
+
+            yield break;
+        }
+    }
+
+    private IAsyncEnumerable<ServerEvent> Continue(ChatOptions? options, CancellationToken cancellationToken)
+    {
+        var chunks = _loop.ContinueStreamingAsync(options, cancellationToken);
+        if (_recorder is not null)
+        {
+            chunks = _recorder.RecordContinuationAsync(chunks, cancellationToken);
+        }
+
+        return _toEvents(chunks, cancellationToken);
+    }
+
+    // The results go into the history as one tool message and into the session, in the order the model called them; a
+    // failure carries an exception so providers with an error flag set it (the text the model reads is the result).
+    private async Task AppendResultsAsync(IReadOnlyList<(string CallId, string Output, bool IsError)> results, CancellationToken cancellationToken)
+    {
+        var message = new ChatMessage(ChatRole.Tool, [.. results.Select(r => (AIContent)new FunctionResultContent(r.CallId, r.Output)
+        {
+            Exception = r.IsError ? new HostToolFailedException(r.Output) : null,
+        })]);
+        var history = _loop.History.ToList();
+        history.Add(message);
+        _loop.InitializeHistory(history);
+
+        if (_recorder is not null)
+        {
+            foreach (var (callId, output, isError) in results)
+            {
+                await _recorder.WriteHostResultAsync(callId, output, isError, cancellationToken);
+            }
+        }
+    }
+
+    private static string? Mismatch(Waiting waiting, IReadOnlyList<HostToolResult?> sent, List<HostToolResult> results)
+    {
+        var pendingIds = waiting.Calls.Select(c => c.CallId).ToList();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var repeated = new List<string>();
+        foreach (var result in results)
+        {
+            if (!seen.Add(result.CallId ?? string.Empty))
+            {
+                repeated.Add(result.CallId ?? string.Empty);
+            }
+        }
+
+        var missing = pendingIds.Where(id => !seen.Contains(id)).ToList();
+        var unknown = seen.Where(id => !pendingIds.Contains(id, StringComparer.Ordinal)).ToList();
+        var empty = sent.Count - results.Count;
+        if (missing.Count == 0 && unknown.Count == 0 && repeated.Count == 0 && empty == 0)
+        {
+            return null;
+        }
+
+        var parts = new List<string> { $"A tool_result must answer every pending call exactly once (pending: {string.Join(", ", pendingIds)})." };
+        if (missing.Count > 0)
+        {
+            parts.Add($"Missing: {string.Join(", ", missing)}.");
+        }
+
+        if (unknown.Count > 0)
+        {
+            parts.Add($"Not pending: {string.Join(", ", unknown)}.");
+        }
+
+        if (repeated.Count > 0)
+        {
+            parts.Add($"Repeated: {string.Join(", ", repeated)}.");
+        }
+
+        if (empty > 0)
+        {
+            parts.Add("An entry is empty.");
+        }
+
+        parts.Add("The wait is still open.");
+        return string.Join(' ', parts);
+    }
+
+    private static TurnEndEvent Merge(TurnEndEvent? total, TurnEndEvent end)
+    {
+        if (total is null)
+        {
+            return end;
+        }
+
+        return end with
+        {
+            InputTokens = Sum(total.InputTokens, end.InputTokens),
+            OutputTokens = Sum(total.OutputTokens, end.OutputTokens),
+            CachedInputTokens = Sum(total.CachedInputTokens, end.CachedInputTokens),
+            DurationMs = Sum(total.DurationMs, end.DurationMs),
+            CostUsd = total.CostUsd is { } a && end.CostUsd is { } b ? a + b : null,
+        };
+    }
+
+    private static long? Sum(long? a, long? b) => a is null ? b : b is null ? a : a + b;
+}

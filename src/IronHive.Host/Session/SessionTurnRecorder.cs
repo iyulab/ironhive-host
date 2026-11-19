@@ -112,6 +112,16 @@ public sealed class SessionTurnRecorder : IApprovalWaitLog, IAwaitingInputLog
     internal Task WriteOutcomeNoteAsync(string note) => _sessions.SaveUserMessageAsync(Session, note, CancellationToken.None);
 
     /// <summary>
+    /// Writes the result a client gave for a call it runs itself (<see cref="HostToolTurns"/>), or the failure the host
+    /// closed the call with, before the turn continues - so the stored conversation has an answer for every call.
+    /// </summary>
+    public Task WriteHostResultAsync(string callId, string output, bool isError, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(callId);
+        return _sessions.SaveToolResultAsync(Session, callId, output, isError, cancellationToken);
+    }
+
+    /// <summary>
     /// Writes the result of a call a previous process left waiting for approval and settles its request - what a resumed
     /// turn writes before it continues.
     /// </summary>
