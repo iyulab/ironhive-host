@@ -5,6 +5,11 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to 0.x pre-1.0 versioning (breaking changes are expected).
 
+## [Unreleased]
+
+### Fixed
+- **Breaking by observation: on Windows the CLI looks a program named without a folder up on `PATH` only.** `ironhive run` starts `git`, `dotnet`, `tar` and the plugin and shell programs from the working folder, and Windows searched that folder first, so a file named `git.exe` or `cmd.exe` there ran in place of the real program. The CLI now sets `NoDefaultCurrentDirectoryInExePath=1` for itself at start-up (a value you have already set is kept), which the programs it starts inherit. A program in the working folder is started as `.\name`. **Not covered yet**: on Linux and macOS the host's own starts of `git`, `dotnet`, `tar` and `chmod` by name still go through the operating system's lookup, which reads the current folder; they move to `IronHive.Agent`'s `ProgramResolver` in the release that takes the agent minor carrying it.
+
 ## 0.83.0 — 2026-11-28
 
 ### Fixed
