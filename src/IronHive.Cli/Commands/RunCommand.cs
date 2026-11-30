@@ -167,6 +167,11 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
         Console.CancelKeyPress += onCancel;
         try
         {
+            if (!settings.Server && ServerStartFailure.UnconfiguredProviderMessage(settings.Provider, _config) is { } unconfigured)
+            {
+                throw new InvalidOperationException(unconfigured);
+            }
+
             if (settings.Server)
             {
                 return await RunServerModeAsync(settings, interrupt.Token);
@@ -355,7 +360,7 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
         }
     }
 
-    private async Task<int> RunServerModeAsync(Settings settings, CancellationToken ct)
+    internal async Task<int> RunServerModeAsync(Settings settings, CancellationToken ct, TextWriter? startFailureStdout = null, TextWriter? startFailureStderr = null)
     {
         // Before the plugins connect (the loop factory below connects them: the plugin manager reads the handler's DeferAfter
         // then): with mcp.elicitation.deferAfterSeconds a tool call that holds its turn too long while the client answers a
@@ -368,11 +373,27 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
             McpDiagnostics.Attach(_pluginManager, Console.Error);
         }
 
-        var created = await _factory.CreateWithPipelineAsync(new AgentLoopFactoryOptions
+        // stdout is the protocol channel: a loop that cannot start is one `error` event (and the sentence on stderr), never prose
+        CreatedAgentLoop created;
+        try
         {
-            Provider = settings.Provider,
-            Model = settings.Model
-        }, ct);
+            if (ServerStartFailure.UnconfiguredProviderMessage(settings.Provider, _config) is { } unconfigured)
+            {
+                throw new InvalidOperationException(unconfigured);
+            }
+
+            created = await _factory.CreateWithPipelineAsync(new AgentLoopFactoryOptions
+            {
+                Provider = settings.Provider,
+                Model = settings.Model
+            }, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            await ServerStartFailure.ReportAsync(ex, startFailureStdout ?? Console.Out, startFailureStderr ?? Console.Error, CancellationToken.None);
+            return RunOutcome.Error;
+        }
+
         var agentLoop = created.Loop;
         // turn_end's cost: the same catalog lookup the loop's usage budget prices with
         var pricing = string.IsNullOrEmpty(created.ModelId) ? null : TokenMeter.ModelCatalog.FindModel(created.ModelId);

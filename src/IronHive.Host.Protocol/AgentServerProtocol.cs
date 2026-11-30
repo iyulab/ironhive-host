@@ -519,6 +519,13 @@ public static class ErrorCodes
     /// <summary>The producer failed internally.</summary>
     public const string Internal = "internal";
 
+    /// <summary>
+    /// The server could not start its loop (no provider configured, a provider that fails to initialise, a model that cannot be
+    /// listed), so it ends. It is the only event such a process writes, and the process exits with a non-zero code; starting it
+    /// again fails the same way until the configuration changes.
+    /// </summary>
+    public const string StartFailed = "start_failed";
+
     /// <summary>The producer could not classify the failure.</summary>
     public const string Unknown = "unknown";
 

@@ -7,6 +7,13 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
 
 ## [Unreleased]
 
+### Fixed
+- **Breaking by observation: `run --server` that cannot start its loop now writes one `error` event to stdout, and the sentence to stderr.** Before, a failure ahead of the turn loop (no provider configured and local inference failing, a model that cannot be listed, a provider that fails to initialise) printed `Error: ...` as prose on stdout - the protocol channel - so a client reading every stdout line as a wire event failed on the first character and lost the reason. Now stdout carries `{"type":"error","message":"...","code":"start_failed"}` and nothing else, stderr carries `Error: <message>`, and the exit code is 1. **Migration**: a client that kept stray stdout lines to explain an early exit can read the `error` event's `message` instead.
+- **`--provider` naming a built-in provider that is not configured says so.** `--provider openaiCompatible` with the endpoint set and the model unset ended with `Provider 'openaiCompatible' not found. Available: lmsupply, local`; it now reads `Provider 'openaiCompatible' is built in but not configured: its model is not set ...` (an incomplete block with its model set says its settings are incomplete).
+
+### Added
+- **`ErrorCodes.StartFailed` (`start_failed`)** - the `Code` of the `error` event a server writes when it could not start its loop.
+
 ## 0.84.0 — 2026-11-30
 
 ### Fixed
