@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using IronHive.Agent.Providers;
+using IronHive.Agent.Tools;
 using IronHive.Host.Config;
 using Spectre.Console;
 using Spectre.Console.Cli;
@@ -294,7 +295,7 @@ public class DoctorCommand : AsyncCommand<DoctorCommand.Settings>
             {
                 StartInfo = new System.Diagnostics.ProcessStartInfo
                 {
-                    FileName = command,
+                    FileName = ProgramResolver.Resolve(command),
                     Arguments = args,
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,

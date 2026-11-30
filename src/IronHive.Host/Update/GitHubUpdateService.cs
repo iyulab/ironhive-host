@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using IronHive.Agent.Tools;
 
 namespace IronHive.Host.Update;
 
@@ -136,7 +137,7 @@ public class GitHubUpdateService : IUpdateService
 
         var psi = new ProcessStartInfo
         {
-            FileName = "dotnet",
+            FileName = ProgramResolver.Resolve("dotnet"),
             Arguments = $"tool update -g {NuGetPackageId}",
             UseShellExecute = false,
             RedirectStandardOutput = true,
@@ -342,7 +343,7 @@ public class GitHubUpdateService : IUpdateService
         // Use tar command on Unix systems
         var psi = new ProcessStartInfo
         {
-            FileName = "tar",
+            FileName = ProgramResolver.Resolve("tar"),
             Arguments = $"-xzf \"{archivePath}\" -C \"{extractPath}\"",
             UseShellExecute = false,
             RedirectStandardOutput = true,
@@ -425,7 +426,7 @@ public class GitHubUpdateService : IUpdateService
     {
         var psi = new ProcessStartInfo
         {
-            FileName = "chmod",
+            FileName = ProgramResolver.Resolve("chmod"),
             Arguments = $"+x \"{path}\"",
             UseShellExecute = false,
             CreateNoWindow = true

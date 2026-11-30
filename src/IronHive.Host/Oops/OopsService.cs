@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using IronHive.Agent.Tools;
 
 namespace IronHive.Host.Oops;
 
@@ -205,7 +206,7 @@ public class OopsService : IOopsService
         {
             var psi = new ProcessStartInfo
             {
-                FileName = command,
+                FileName = ProgramResolver.Resolve(command),
                 Arguments = OopsCommand,
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
@@ -248,7 +249,7 @@ public class OopsService : IOopsService
         {
             var psi = new ProcessStartInfo
             {
-                FileName = OopsCommand,
+                FileName = ProgramResolver.Resolve(OopsCommand),
                 Arguments = arguments,
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
@@ -323,7 +324,7 @@ public class OopsService : IOopsService
         {
             var psi = new ProcessStartInfo
             {
-                FileName = OopsCommand,
+                FileName = ProgramResolver.Resolve(OopsCommand),
                 Arguments = arguments,
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
@@ -526,7 +527,7 @@ public class OopsService : IOopsService
     {
         var psi = new ProcessStartInfo
         {
-            FileName = "tar",
+            FileName = ProgramResolver.Resolve("tar"),
             Arguments = $"-xzf \"{archivePath}\" -C \"{extractPath}\"",
             UseShellExecute = false,
             RedirectStandardError = true,
@@ -544,7 +545,7 @@ public class OopsService : IOopsService
     {
         var psi = new ProcessStartInfo
         {
-            FileName = "chmod",
+            FileName = ProgramResolver.Resolve("chmod"),
             Arguments = $"+x \"{path}\"",
             UseShellExecute = false,
             CreateNoWindow = true

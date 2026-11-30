@@ -8,7 +8,10 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
 ## [Unreleased]
 
 ### Fixed
-- **Breaking by observation: on Windows the CLI looks a program named without a folder up on `PATH` only.** `ironhive run` starts `git`, `dotnet`, `tar` and the plugin and shell programs from the working folder, and Windows searched that folder first, so a file named `git.exe` or `cmd.exe` there ran in place of the real program. The CLI now sets `NoDefaultCurrentDirectoryInExePath=1` for itself at start-up (a value you have already set is kept), which the programs it starts inherit. A program in the working folder is started as `.\name`. **Not covered yet**: on Linux and macOS the host's own starts of `git`, `dotnet`, `tar` and `chmod` by name still go through the operating system's lookup, which reads the current folder; they move to `IronHive.Agent`'s `ProgramResolver` in the release that takes the agent minor carrying it.
+- **Breaking by observation: on Windows the CLI looks a program named without a folder up on `PATH` only.** `ironhive run` starts `git`, `dotnet`, `tar` and the plugin and shell programs from the working folder, and Windows searched that folder first, so a file named `git.exe` or `cmd.exe` there ran in place of the real program. The CLI now sets `NoDefaultCurrentDirectoryInExePath=1` for itself at start-up (a value you have already set is kept), which the programs it starts inherit. A program in the working folder is started as `.\name`. On Linux and macOS the host's own starts of `git`, `dotnet`, `tar`, `chmod`, `where` / `which` and the `oops` tool (and the `doctor` check for `git`) no longer go through the operating system's lookup, which reads the current folder: they use `IronHive.Agent`'s `ProgramResolver` (the agent 0.87.0 this release takes), so the program on `PATH` is the one that runs, and one that is on no `PATH` folder fails with a message asking for a full path.
+
+### Dependencies
+- Re-pinned sibling package(s) `IronHive.Agent` 0.86.0 -> 0.87.0, `IronHive.Agent.Ironbees` 0.86.0 -> 0.87.0, `IronHive.DeepResearch` 0.86.0 -> 0.87.0.
 
 ## 0.83.0 — 2026-11-28
 

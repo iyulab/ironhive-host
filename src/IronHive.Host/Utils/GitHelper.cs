@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using IronHive.Agent.Tools;
 
 namespace IronHive.Host.Utils;
 
@@ -177,7 +178,7 @@ public static class GitHelper
             {
                 StartInfo = new ProcessStartInfo
                 {
-                    FileName = "git",
+                    FileName = ProgramResolver.Resolve("git"),
                     Arguments = arguments,
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
