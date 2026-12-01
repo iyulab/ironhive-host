@@ -24,17 +24,51 @@ internal static class ProjectEnvFile
     /// Reads the environment the file has just been put into. It runs before any other load can change it: another load
     /// takes back and supplies the same process variables.
     /// </param>
-    public static void LoadAndRead(string path, Action read)
+    /// <returns>
+    /// <c>true</c> when something exists at <paramref name="path"/> but was not read: a named pipe, a device, a link to
+    /// nothing or a link loop - see <see cref="HasContent"/>.
+    /// </returns>
+    public static bool LoadAndRead(string path, Action read)
     {
         lock (Gate)
         {
             TakeBack();
-            if (File.Exists(path))
+            var present = File.Exists(path);
+            var readable = present && HasContent(path);
+            if (readable)
             {
                 Supply(path);
             }
 
             read();
+            return present && !readable;
+        }
+    }
+
+    // A .env is read when it is - itself or through its links - an existing file with something in it. A named pipe
+    // reports as an ordinary file of length 0 and reading it waits for a writer, so a folder could hold the start forever;
+    // a device never ends; a link to nothing throws on read. An empty file supplies nothing, so skipping it changes nothing.
+    private static bool HasContent(string path)
+    {
+        try
+        {
+            var file = new FileInfo(path);
+            if (file.LinkTarget is not null)
+            {
+                if (file.ResolveLinkTarget(returnFinalTarget: true) is not { } target)
+                {
+                    return false;
+                }
+
+                file = new FileInfo(target.FullName);
+            }
+
+            return file.Exists && file.Length > 0;
+        }
+        catch (IOException)
+        {
+            // A link loop, or a target that cannot be inspected.
+            return false;
         }
     }
 

@@ -87,7 +87,13 @@ public class ConfigurationManager
 
         if (_readProjectFiles)
         {
-            ProjectEnvFile.LoadAndRead(Path.Combine(_projectRoot, ".env"), ApplyEnvironment);
+            var envPath = Path.Combine(_projectRoot, ".env");
+            if (ProjectEnvFile.LoadAndRead(envPath, ApplyEnvironment))
+            {
+#pragma warning disable CA1848 // Use LoggerMessage delegates for performance-critical paths
+                _logger?.LogWarning("Skipped {Path}: not a file with content (a named pipe, a device or a broken link)", envPath);
+#pragma warning restore CA1848
+            }
         }
         else
         {
