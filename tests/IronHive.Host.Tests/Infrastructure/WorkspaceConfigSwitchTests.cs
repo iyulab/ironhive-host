@@ -219,6 +219,12 @@ public sealed class WorkspaceConfigSwitchTests : IDisposable
         (config.OpenAI.Model == "planted-env-model").Should().Be(!skip);
         config.Skills.Roots.Contains("planted-skills").Should().Be(!skip);
         (manager.Load(forceReload: true).OpenAI.Model == "planted-env-model").Should().Be(!skip, "the second manager follows the same policy");
+        if (skip)
+        {
+            // The container's permission rules are the ones the switch changed: a git command asks.
+            new IronHive.Agent.Permissions.PermissionEvaluator(config.Permissions).EvaluateBash("git status").Action
+                .Should().Be(IronHive.Agent.Permissions.PermissionAction.Ask);
+        }
     }
 
     [Theory]

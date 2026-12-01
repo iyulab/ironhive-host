@@ -422,8 +422,15 @@ with `run --no-workspace-config` or with `IRONHIVE_NO_WORKSPACE_CONFIG=1` in the
 takes the option). Then none of the files above is opened. The global `~/.ironhive/config.yaml` and the process environment configure the run
 alone; no MCP plugin is loaded (there is no home-level plugins file); a relative `skills.roots` entry or `delegation.agentsDirectory` is
 refused instead of resolved in the folder (for `skills.roots` a `~/...` or absolute path is used as written; `delegation.agentsDirectory` must be absolute, and delegation is left off with a warning otherwise). The folder is
-still where the agent works, its `AGENTS.md` still reaches the model - it is the project's instructions, not configuration - and `git` still reads the repository's own `.git/config` and hooks when it runs there (the switch does not cover them). One line on
+still where the agent works, and its `AGENTS.md` still reaches the model - it is the project's instructions, not configuration. One line on
 stderr says what was skipped.
+
+`git` reads the repository's own configuration when it runs in the folder, and a copied or restored `.git` folder (`git clone` does not carry
+`.git/config`) can name programs that a plain `git status` starts - an fsmonitor hook, a clean filter named by `.gitattributes` - and hooks
+that `git commit` runs. Turning single keys off does not close this (filter names are free). So under the switch every shell permission rule
+that allows a `git` command (the built-in `git status` rule included) asks instead, and `--auto-commit`, which runs `git status`, `git add`
+and `git commit` itself, prints a warning that it still follows the folder's `.git` configuration. Without the switch nothing changes: a run
+with default settings in a folder that holds a hostile copied `.git` is not protected by these rules.
 
 The decision is made once at start. The variable is read as «on» unless it is unset, empty, `0` or `false` (so a misspelling protects rather than
 exposes), and the option wins over a variable that says off.

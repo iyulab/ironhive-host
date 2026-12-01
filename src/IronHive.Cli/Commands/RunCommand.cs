@@ -28,6 +28,7 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
     private readonly ISessionManager? _sessionManager;
     private readonly IErrorRecoveryService? _errorRecovery;
     private readonly IronHive.Agent.Mode.IToolCallPolicy? _toolCallPolicy;
+    private readonly WorkspaceConfigPolicy _workspace;
 
     public RunCommand(
         IHostAgentLoopFactory factory,
@@ -36,8 +37,10 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
         IronHiveConfig? config = null,
         ISessionManager? sessionManager = null,
         IErrorRecoveryService? errorRecovery = null,
-        IronHive.Agent.Mode.IToolCallPolicy? toolCallPolicy = null)
+        IronHive.Agent.Mode.IToolCallPolicy? toolCallPolicy = null,
+        WorkspaceConfigPolicy? workspace = null)
     {
+        _workspace = workspace ?? WorkspaceConfigPolicy.ReadWorkingFolder;
         _toolCallPolicy = toolCallPolicy;
         _factory = factory;
         _pluginManager = pluginManager;
@@ -238,6 +241,11 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
 
         // Capture initial Git state if auto-commit is enabled
         GitStatus? initialStatus = null;
+        if (settings.AutoCommit && _workspace.SkipsWorkingFolder)
+        {
+            await Console.Error.WriteLineAsync(WorkspaceConfigPolicy.AutoCommitWarning);
+        }
+
         if (settings.AutoCommit && GitHelper.IsGitRepository())
         {
             initialStatus = GitHelper.GetStatus();

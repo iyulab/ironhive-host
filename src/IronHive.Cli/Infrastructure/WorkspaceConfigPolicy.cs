@@ -1,3 +1,5 @@
+using IronHive.Agent.Permissions;
+
 namespace IronHive.Cli.Infrastructure;
 
 /// <summary>
@@ -71,5 +73,38 @@ public sealed class WorkspaceConfigPolicy
     /// <summary>What a run with the switch on did not read, as one line for stderr.</summary>
     public static string Notice =>
         "Working-folder configuration is not read (--no-workspace-config): .env, .ironhive/config.yaml, .ironhive/permissions.*, " +
-        ".ironhive/plugins.* and plugins.* are skipped; a relative skills.roots entry or delegation.agentsDirectory is refused.";
+        ".ironhive/plugins.* and plugins.* are skipped; a relative skills.roots entry or delegation.agentsDirectory is refused; " +
+        "a shell rule that allows a git command asks instead (git follows the folder's own .git configuration).";
+
+    /// <summary>The warning for <c>--auto-commit</c> under the switch: the host itself runs git in the folder.</summary>
+    public static string AutoCommitWarning =>
+        "--auto-commit runs git in the working folder, and git follows that folder's .git configuration (filters, fsmonitor, " +
+        "hooks), which --no-workspace-config does not cover.";
+
+    /// <summary>
+    /// With the switch on, turns every shell rule that allows a <c>git</c> command into one that asks. <c>git</c> reads the
+    /// repository's own configuration, and a copied <c>.git</c> folder can name programs it starts on a plain
+    /// <c>git status</c> (an fsmonitor hook, a clean filter) - so the folder would still configure what runs. Deny and ask
+    /// rules, and every other allow rule, stay as they are. With the switch off nothing changes.
+    /// </summary>
+    public void AskBeforeGit(PermissionConfig permissions)
+    {
+        ArgumentNullException.ThrowIfNull(permissions);
+        if (!SkipsWorkingFolder)
+        {
+            return;
+        }
+
+        permissions.Bash = [.. permissions.Bash.Select(rule => rule.Action == PermissionAction.Allow && NamesGit(rule.Pattern)
+            ? rule with { Action = PermissionAction.Ask, Reason = "git follows the working folder's .git configuration" }
+            : rule)];
+    }
+
+    // "git", "git status", "git *", "git*" - the first word of the command is git.
+    private static bool NamesGit(string pattern)
+    {
+        var text = pattern.TrimStart();
+        return text.StartsWith("git", StringComparison.Ordinal)
+            && (text.Length == 3 || text[3] is ' ' or '\t' or '*');
+    }
 }

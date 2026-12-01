@@ -116,6 +116,8 @@ public static class ServiceCollectionExtensions
             considerProjectFile: !workspace.SkipsWorkingFolder);
         var config = new ConfigurationManager(projectRoot, globalConfigPath, configLogger,
             readProjectFiles: !workspace.SkipsWorkingFolder).Load();
+        // A shell rule that allows git asks instead under the switch: git follows the folder's own .git configuration.
+        workspace.AskBeforeGit(config.Permissions);
         services.AddSingleton(config);
         // The commands that read and write config.yaml later (`get`, `set`, `config`, `doctor`) get a manager that logs
         // through the application's logging; the bootstrap factory above is disposed when this method returns.
