@@ -18,6 +18,7 @@ public class ConfigurationManager
     private readonly string _globalConfigPath;
     private readonly string _projectRoot;
     private readonly ILogger<ConfigurationManager>? _logger;
+    private readonly bool _readProjectFiles;
     private IronHiveConfig? _cachedConfig;
 
     /// <param name="projectRoot">
@@ -26,13 +27,20 @@ public class ConfigurationManager
     /// </param>
     /// <param name="globalConfigPath">Global config file. Defaults to <c>~/.ironhive/config.yaml</c>.</param>
     /// <param name="logger">Optional logger.</param>
+    /// <param name="readProjectFiles">
+    /// <c>false</c> leaves the project scope unread: the project <c>config.yaml</c>, the <c>.env</c> file and the project
+    /// permission file are not opened, so only the global config, the process environment and the built-in defaults
+    /// configure the host. The project root is still where the agent works (<c>Permissions.WorkingDirectory</c>).
+    /// </param>
     public ConfigurationManager(
         string? projectRoot = null,
         string? globalConfigPath = null,
-        ILogger<ConfigurationManager>? logger = null)
+        ILogger<ConfigurationManager>? logger = null,
+        bool readProjectFiles = true)
     {
         _projectRoot = projectRoot ?? Directory.GetCurrentDirectory();
         _logger = logger;
+        _readProjectFiles = readProjectFiles;
         _globalConfigPath = globalConfigPath ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
             ".ironhive",
@@ -61,7 +69,7 @@ public class ConfigurationManager
         }
 
         var projectConfigPath = Path.Combine(_projectRoot, ".ironhive", "config.yaml");
-        if (File.Exists(projectConfigPath))
+        if (_readProjectFiles && File.Exists(projectConfigPath))
         {
             OverlayFile(merged, projectConfigPath);
         }
@@ -71,17 +79,26 @@ public class ConfigurationManager
         // 3. Load the .env file (it supplies only what the process environment does not have), and in the same step
         // 4. apply the environment variables (highest priority).
         var lmSupplyIsSet = false;
-        ProjectEnvFile.LoadAndRead(Path.Combine(_projectRoot, ".env"), () =>
+        void ApplyEnvironment()
         {
             ApplyEnvironmentVariables(config);
             lmSupplyIsSet = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("LMSUPPLY_ENABLED"));
-        });
+        }
+
+        if (_readProjectFiles)
+        {
+            ProjectEnvFile.LoadAndRead(Path.Combine(_projectRoot, ".env"), ApplyEnvironment);
+        }
+        else
+        {
+            ApplyEnvironment();
+        }
 
         // 5. Permission rules, from the same project scope as config.yaml and .env (a projectRoot keeps whatever sits in
         //    the process working directory out of the config): the project's permission file when there is one;
         //    otherwise the `permissions` section config.yaml gave (global, then project); otherwise the built-in default.
         //    Before, the file lookup replaced the config.yaml rules even when there was no file, so they never applied.
-        if (PermissionConfigLoader.TryLoadFromDefaultLocations(_projectRoot, out var fromFile))
+        if (_readProjectFiles && PermissionConfigLoader.TryLoadFromDefaultLocations(_projectRoot, out var fromFile))
         {
             config.Permissions = fromFile;
         }

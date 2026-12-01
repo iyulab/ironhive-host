@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using IronHive.Agent.Providers;
 using IronHive.Agent.Tools;
+using IronHive.Cli.Infrastructure;
 using IronHive.Host.Config;
 using Spectre.Console;
 using Spectre.Console.Cli;
@@ -15,12 +16,15 @@ public class DoctorCommand : AsyncCommand<DoctorCommand.Settings>
     private readonly IronHiveConfig _config;
     private readonly ConfigurationManager _configManager;
     private readonly IChatClientFactory _clientFactory;
+    private readonly WorkspaceConfigPolicy _workspace;
 
-    public DoctorCommand(IronHiveConfig config, ConfigurationManager configManager, IChatClientFactory clientFactory)
+    public DoctorCommand(IronHiveConfig config, ConfigurationManager configManager, IChatClientFactory clientFactory,
+        WorkspaceConfigPolicy? workspace = null)
     {
         _config = config;
         _configManager = configManager;
         _clientFactory = clientFactory;
+        _workspace = workspace ?? WorkspaceConfigPolicy.ReadWorkingFolder;
     }
 
     public class Settings : CommandSettings
@@ -164,7 +168,8 @@ public class DoctorCommand : AsyncCommand<DoctorCommand.Settings>
     // The same discovery the agent runs at start, so a SKILL.md the agent will silently drop is named here with its reason.
     private bool CheckSkills(List<string> recommendations)
     {
-        var result = IronHive.Agent.Skills.SkillDiscovery.Discover(_config.Skills.ToSkillsConfig(Directory.GetCurrentDirectory()));
+        var result = IronHive.Agent.Skills.SkillDiscovery.Discover(
+            _config.Skills.ToSkillsConfig(Directory.GetCurrentDirectory(), allowRelativeRoots: !_workspace.SkipsWorkingFolder));
         foreach (var line in Infrastructure.SkillDiagnosticsReport.DoctorLines(result))
         {
             PrintCheck(line.Ok, line.Text, line.IsWarning);

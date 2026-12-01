@@ -363,9 +363,16 @@ public class SkillsHostConfig
     /// The agent-layer configuration this section describes. A root starting with <c>~</c> is under the user's home
     /// directory; other relative roots resolve against <paramref name="baseDirectory"/>.
     /// </summary>
-    public IronHive.Agent.Skills.SkillsConfig ToSkillsConfig(string baseDirectory) => new()
+    /// <param name="baseDirectory">The directory a relative root resolves against.</param>
+    /// <param name="allowRelativeRoots">
+    /// <c>false</c> drops a root that is neither under the home directory (<c>~</c>) nor absolute, so no folder is resolved
+    /// against <paramref name="baseDirectory"/>.
+    /// </param>
+    public IronHive.Agent.Skills.SkillsConfig ToSkillsConfig(string baseDirectory, bool allowRelativeRoots = true) => new()
     {
-        Roots = Roots.Select(r => Path.GetFullPath(ExpandHome(r), baseDirectory)).ToList(),
+        Roots = Roots.Select(ExpandHome)
+            .Where(r => allowRelativeRoots || Path.IsPathRooted(r))
+            .Select(r => Path.GetFullPath(r, baseDirectory)).ToList(),
         Enabled = Enabled,
         Exclude = Exclude,
         MaxMetadataCharacters = MaxMetadataCharacters,

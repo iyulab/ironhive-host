@@ -50,6 +50,7 @@ public sealed partial class AgentLoopFactory : IHostAgentLoopFactory
     private readonly IChatClientFactory? _plainClients;
     private readonly HistorySummaryConfig? _historySummary;
     private int _mcpPluginsLoaded;
+    private readonly WorkspaceConfigPolicy _workspace;
 
     private const string DefaultSystemPrompt = """
         You are a helpful AI assistant with access to tools for file, system, and web operations.
@@ -105,8 +106,10 @@ public sealed partial class AgentLoopFactory : IHostAgentLoopFactory
         HistorySummaryConfig? historySummary = null,
         ShellHostConfig? shell = null,
         IronHive.Agent.Mcp.IMcpElicitationHandler? askUserHandler = null,
-        Func<bool>? askUserAvailable = null)
+        Func<bool>? askUserAvailable = null,
+        WorkspaceConfigPolicy? workspace = null)
     {
+        _workspace = workspace ?? WorkspaceConfigPolicy.ReadWorkingFolder;
         _askUserHandler = askUserHandler;
         _askUserAvailable = askUserAvailable;
         // The shell tool's commands do not see the provider API keys this host reads unless the config keeps them.
@@ -221,13 +224,22 @@ public sealed partial class AgentLoopFactory : IHostAgentLoopFactory
 
         // Delegation: one tool per configured Ironbees agent. A delegated run calls its tools through this session's
         // pipeline and spends this session's budget; its clients are plain provider clients (see DelegationWiring).
-        if (_delegation is { Agents.Count: > 0 })
+        var delegation = _delegation;
+        if (delegation is { Agents.Count: > 0 } && _workspace.SkipsWorkingFolder
+            && !Path.IsPathRooted(string.IsNullOrWhiteSpace(delegation.AgentsDirectory) ? "agents" : delegation.AgentsDirectory))
+        {
+            // A relative agents directory would be read from the working folder; refuse it rather than resolve it there.
+            LogDelegationRefused(_logger);
+            delegation = null;
+        }
+
+        if (delegation is { Agents.Count: > 0 })
         {
             var delegationClients = _plainClients ?? throw new InvalidOperationException(
                 "Delegation is configured, but the factory was given no plain chat client factory for delegated agents.");
             var sessionTools = tools;
             foreach (var delegationTool in await Delegation.DelegationWiring.CreateToolsAsync(
-                _delegation, workingDirectory, chatClient, delegationClients, () => sessionTools, modelId, usageLimiter,
+                delegation, workingDirectory, chatClient, delegationClients, () => sessionTools, modelId, usageLimiter,
                 cancellationToken))
             {
                 tools.Add(delegationTool);
@@ -383,6 +395,13 @@ public sealed partial class AgentLoopFactory : IHostAgentLoopFactory
             return;
         }
 
+        // The plugin files sit in the working folder (.ironhive/plugins.* and plugins.* at its root) and each entry names a
+        // program to start; a run that does not read the folder as configuration starts none of them.
+        if (_workspace.SkipsWorkingFolder)
+        {
+            return;
+        }
+
         // Thread-safe: load plugin config only once per factory lifetime
         if (Interlocked.CompareExchange(ref _mcpPluginsLoaded, 1, 0) == 0)
         {
@@ -464,6 +483,9 @@ public sealed partial class AgentLoopFactory : IHostAgentLoopFactory
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Skills: '{Path}': {Problem}")]
     private static partial void LogSkillNote(ILogger? logger, string path, string problem);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Delegation is not set up: delegation.agentsDirectory is relative, and this run does not read the working folder as configuration (--no-workspace-config); give an absolute path")]
+    private static partial void LogDelegationRefused(ILogger? logger);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Failed to load MCP plugins from configuration")]
     private static partial void LogMcpPluginLoadFailed(ILogger? logger, Exception ex);
 

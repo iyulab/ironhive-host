@@ -14,10 +14,10 @@ public static class ConfigMigrator
     };
 
     public static bool MigrateIfNeeded(string globalConfigPath, string projectRoot,
-        string legacySettingsPath, ILogger? logger = null)
+        string legacySettingsPath, ILogger? logger = null, bool considerProjectFile = true)
     {
         var projectYaml = Path.Combine(projectRoot, ".ironhive", "config.yaml");
-        if (File.Exists(globalConfigPath) || File.Exists(projectYaml))
+        if (File.Exists(globalConfigPath) || (considerProjectFile && File.Exists(projectYaml)))
         {
             return false;
         }

@@ -15,7 +15,9 @@ using var tracing = OtlpTracing.StartFromEnvironment(
 try
 {
     var services = new ServiceCollection();
-    services.AddIronHiveServices();
+    // Whether the working folder configures this run is decided here, once, before the container assembles the configuration.
+    services.AddIronHiveServices(WorkspaceConfigPolicy.From(
+        args, Environment.GetEnvironmentVariable(WorkspaceConfigPolicy.EnvironmentVariable)));
 
     var registrar = new TypeRegistrar(services);
     var app = new CommandApp<DefaultCommand>(registrar);

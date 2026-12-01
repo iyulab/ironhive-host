@@ -87,7 +87,14 @@ public static class ServiceCollectionExtensions
         => Enum.TryParse<LogLevel>(value, ignoreCase: true, out var level) && Enum.IsDefined(level) ? level : LogLevel.Warning;
 
     public static IServiceCollection AddIronHiveServices(this IServiceCollection services)
+        => services.AddIronHiveServices(WorkspaceConfigPolicy.ReadWorkingFolder);
+
+    /// <param name="services">The container.</param>
+    /// <param name="workspace">Whether the working folder configures this run; decided once by the caller (see <see cref="WorkspaceConfigPolicy"/>).</param>
+    public static IServiceCollection AddIronHiveServices(this IServiceCollection services, WorkspaceConfigPolicy workspace)
     {
+        ArgumentNullException.ThrowIfNull(workspace);
+        services.AddSingleton(workspace);
         // Load configuration (config.yaml, 4-scope merge; migrate legacy settings.json once)
         var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var globalConfigPath = Path.Combine(userProfile, ".ironhive", "config.yaml");
@@ -97,12 +104,23 @@ public static class ServiceCollectionExtensions
         // a config warning written there would corrupt it.
         using var bootstrapLoggerFactory = LoggerFactory.Create(b => b.AddConsole(o => o.LogToStandardErrorThreshold = LogLevel.Trace));
         var configLogger = bootstrapLoggerFactory.CreateLogger<ConfigurationManager>();
-        ConfigMigrator.MigrateIfNeeded(globalConfigPath, projectRoot, legacySettingsPath, configLogger);
-        var config = new ConfigurationManager(projectRoot, globalConfigPath, configLogger).Load();
+        if (workspace.SkipsWorkingFolder)
+        {
+            // Diagnostics go to stderr, as above; one line says what this run did not read.
+#pragma warning disable CA1848, CA1873
+            configLogger.LogInformation("{Notice}", WorkspaceConfigPolicy.Notice);
+#pragma warning restore CA1848, CA1873
+        }
+
+        ConfigMigrator.MigrateIfNeeded(globalConfigPath, projectRoot, legacySettingsPath, configLogger,
+            considerProjectFile: !workspace.SkipsWorkingFolder);
+        var config = new ConfigurationManager(projectRoot, globalConfigPath, configLogger,
+            readProjectFiles: !workspace.SkipsWorkingFolder).Load();
         services.AddSingleton(config);
         // The commands that read and write config.yaml later (`get`, `set`, `config`, `doctor`) get a manager that logs
         // through the application's logging; the bootstrap factory above is disposed when this method returns.
-        services.AddSingleton(sp => new ConfigurationManager(projectRoot, globalConfigPath, sp.GetService<ILogger<ConfigurationManager>>()));
+        services.AddSingleton(sp => new ConfigurationManager(projectRoot, globalConfigPath, sp.GetService<ILogger<ConfigurationManager>>(),
+            readProjectFiles: !workspace.SkipsWorkingFolder));
 
         // Log output goes to stderr (stdout is the command's output: a `run --json` document, server-mode JSON Lines). Without a
         // provider every ILogger message of the host - an MCP plugin that failed to load, a skill discovery refused - was dropped.
@@ -155,7 +173,10 @@ public static class ServiceCollectionExtensions
         // adds the load_skill tool. Nothing is registered while no root is configured.
         if (config.Skills.Roots.Count > 0)
         {
-            services.AddAgentSkills(config.Skills.ToSkillsConfig(Directory.GetCurrentDirectory()));
+            // A relative root is the working folder's; a run that does not read the folder as configuration keeps only the
+            // roots under the home directory or given absolutely.
+            services.AddAgentSkills(config.Skills.ToSkillsConfig(
+                Directory.GetCurrentDirectory(), allowRelativeRoots: !workspace.SkipsWorkingFolder));
         }
 
         // Register the loop factory for runtime model/provider selection. The host-side interface
@@ -188,7 +209,8 @@ public static class ServiceCollectionExtensions
                 historySummary: config.HistorySummary,
                 shell: config.Shell,
                 askUserHandler: sp.GetService<IMcpElicitationHandler>(),
-                askUserAvailable: () => sp.GetRequiredService<HitlBridge>().IsAttached);
+                askUserAvailable: () => sp.GetRequiredService<HitlBridge>().IsAttached,
+                workspace: workspace);
         });
 
         // Error recovery for the loops the factory builds. TryAdd keeps an embedder's own registration.

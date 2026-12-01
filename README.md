@@ -388,7 +388,7 @@ Configuration is merged in order (later overrides earlier):
 2. **Project**: `.ironhive/config.yaml`
 3. **.env file**: Project root `.env`. It supplies only variables the process does not have.
 4. **Environment**: a variable the process already has wins over the `.env` file, also when it is set to nothing - which is
-   how a host keeps the file from supplying it. Exactly these variables are read (there is no `IRONHIVE_*` variable):
+   how a host keeps the file from supplying it. Exactly these variables are read (no other `IRONHIVE_*` variable sets a provider; `IRONHIVE_NO_WORKSPACE_CONFIG` is below):
    - `GPUSTACK_ENDPOINT`, `GPUSTACK_API_KEY`, `GPUSTACK_MODEL`
    - `OPENAI_API_KEY`, `OPENAI_MODEL`, `OPENAI_ENDPOINT`
    - `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`
@@ -401,6 +401,32 @@ Configuration is merged in order (later overrides earlier):
    - the OpenTelemetry exporter's standard `OTEL_*` variables (`OTEL_EXPORTER_OTLP_ENDPOINT` / `_TRACES_ENDPOINT`, `_PROTOCOL`, `_HEADERS`, `OTEL_SERVICE_NAME`, `OTEL_SDK_DISABLED`) — see Features
 
 > On first run, a legacy `~/.ironhive/settings.json` (from earlier versions) is automatically migrated to `config.yaml`.
+
+### The working folder as configuration
+
+By default the folder you start the CLI in configures it. These are the files it reads there:
+
+| File | What it configures |
+|------|--------------------|
+| `.ironhive/config.yaml` | settings, over the global file |
+| `.env` | variables the process does not have |
+| `.ironhive/permissions.{yaml,yml,json}` | permission rules |
+| `.ironhive/plugins.{yaml,yml,json}` | MCP plugins; an entry names a program to start |
+| `plugins.{yaml,yml,json}` at the folder root | the same, when no `.ironhive/plugins.*` file exists - the first file found wins |
+
+A relative `skills.roots` entry and a relative `delegation.agentsDirectory` are taken from the folder too, and the folder's `AGENTS.md`
+joins the system instructions.
+
+A host that runs the agent in a folder other people or the agent itself can write to - an upload, a checkout, a restored workspace - can start it
+with `run --no-workspace-config` or with `IRONHIVE_NO_WORKSPACE_CONFIG=1` in the environment (every command reads the variable; only `run`
+takes the option). Then none of the files above is opened. The global `~/.ironhive/config.yaml` and the process environment configure the run
+alone; no MCP plugin is loaded (there is no home-level plugins file); a relative `skills.roots` entry or `delegation.agentsDirectory` is
+refused instead of resolved in the folder (for `skills.roots` a `~/...` or absolute path is used as written; `delegation.agentsDirectory` must be absolute, and delegation is left off with a warning otherwise). The folder is
+still where the agent works, its `AGENTS.md` still reaches the model - it is the project's instructions, not configuration - and `git` still reads the repository's own `.git/config` and hooks when it runs there (the switch does not cover them). One line on
+stderr says what was skipped.
+
+The decision is made once at start. The variable is read as «on» unless it is unset, empty, `0` or `false` (so a misspelling protects rather than
+exposes), and the option wins over a variable that says off.
 
 ### Config keys
 

@@ -69,6 +69,12 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
         [Description("Output the result as JSON: content, stop_reason, duration_ms, tool call counts, usage")]
         public bool Json { get; init; }
 
+        // Read before the container is built (Program.cs), because the configuration is assembled then; declared here so the
+        // parser accepts it and `run --help` lists it. IRONHIVE_NO_WORKSPACE_CONFIG=1 does the same for every command.
+        [CommandOption("--no-workspace-config")]
+        [Description("Do not read the working folder as configuration: .env, .ironhive/config.yaml, permissions and plugin files, and a plugins.* file at its root are skipped; relative skills.roots and delegation.agentsDirectory are refused (env: IRONHIVE_NO_WORKSPACE_CONFIG=1)")]
+        public bool NoWorkspaceConfig { get; init; }
+
         [CommandOption("--max-iterations <N>")]
         [Description("Model-call rounds allowed in this turn (overrides chatBehavior.maximumIterationsPerRequest)")]
         public int? MaxIterations { get; init; }
