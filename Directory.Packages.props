@@ -30,29 +30,29 @@
     <!-- .env support -->
     <PackageVersion Include="DotNetEnv" Version="3.2.0" />
     <!-- LMSupply packages (local AI inference fallback) -->
-    <PackageVersion Include="LMSupply.Generator" Version="0.143.0" />
+    <PackageVersion Include="LMSupply.Generator" Version="0.144.0" />
     <!-- IronHive.Agent (reusable agent layer, from ironhive-agent repo) -->
-    <PackageVersion Include="IronHive.Agent" Version="0.87.0" />
-    <PackageVersion Include="IronHive.Agent.Ironbees" Version="0.87.0" />
+    <PackageVersion Include="IronHive.Agent" Version="0.88.0" />
+    <PackageVersion Include="IronHive.Agent.Ironbees" Version="0.88.0" />
     <!-- IronHive (LLM abstraction) -->
-    <PackageVersion Include="IronHive.Abstractions" Version="0.80.0" />
-    <PackageVersion Include="IronHive.Core" Version="0.80.0" />
-    <PackageVersion Include="IronHive.Extensions.AI" Version="0.80.0" />
-    <PackageVersion Include="IronHive.Providers.OpenAI" Version="0.80.0" />
-    <PackageVersion Include="IronHive.Providers.Anthropic" Version="0.80.0" />
-    <PackageVersion Include="IronHive.Providers.GoogleAI" Version="0.80.0" />
-    <PackageVersion Include="IronHive.Providers.OpenAI.Compatible" Version="0.80.0" />
-    <PackageVersion Include="IronHive.Providers.Declarations" Version="0.80.0" />
+    <PackageVersion Include="IronHive.Abstractions" Version="0.81.0" />
+    <PackageVersion Include="IronHive.Core" Version="0.81.0" />
+    <PackageVersion Include="IronHive.Extensions.AI" Version="0.81.0" />
+    <PackageVersion Include="IronHive.Providers.OpenAI" Version="0.81.0" />
+    <PackageVersion Include="IronHive.Providers.Anthropic" Version="0.81.0" />
+    <PackageVersion Include="IronHive.Providers.GoogleAI" Version="0.81.0" />
+    <PackageVersion Include="IronHive.Providers.OpenAI.Compatible" Version="0.81.0" />
+    <PackageVersion Include="IronHive.Providers.Declarations" Version="0.81.0" />
     <!-- WebLookup (web search) -->
-    <PackageVersion Include="WebLookup" Version="0.4.0" />
+    <PackageVersion Include="WebLookup" Version="0.5.0" />
     <!-- IronHive.DeepResearch (deep research agent) -->
-    <PackageVersion Include="IronHive.DeepResearch" Version="0.87.0" />
+    <PackageVersion Include="IronHive.DeepResearch" Version="0.88.0" />
     <!-- Cronex (scheduling) -->
     <PackageVersion Include="Cronex.Net" Version="0.7.1" />
     <PackageVersion Include="Cronex.Net.Hosting" Version="0.7.1" />
     <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="11.0.0" />
     <!-- TokenMeter (model catalog & cost calculation) -->
-    <PackageVersion Include="TokenMeter" Version="0.17.0" />
+    <PackageVersion Include="TokenMeter" Version="0.18.0" />
     <!-- Testing (xUnit v3 on Microsoft.Testing.Platform) -->
     <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.0.0" />
     <PackageVersion Include="xunit.v3" Version="4.0.3" />
