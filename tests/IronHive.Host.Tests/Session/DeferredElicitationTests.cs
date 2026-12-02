@@ -373,6 +373,138 @@ public sealed class DeferredElicitationTests : IDisposable
         restarted.PendingInputs.Should().BeEmpty("the answer settled the question");
     }
 
+    // The server reports the question answered where no client was told: the released call is sent again by the same turn an
+    // elicitation_response opens - no response from any client.
+    [Fact]
+    public async Task AReleasedCall_IsSentAgain_WhenTheServerReportsItsQuestionComplete_WithoutAnyElicitationResponse()
+    {
+        var ct = WithTimeout();
+        var p = await StartAsync(TimeSpan.FromMinutes(5), recorded: true, ct);
+        var input = new LineInput();
+        var output = new LineOutput();
+        var run = Runner(p).RunAsync(input, output, ct);
+        var seen = new List<ServerEvent>();
+
+        input.Enqueue("""{"type":"user_message","content":"connect: the bank"}""");
+        var asked = await NextAsync<ElicitationRequestEvent>(output, seen, ct);
+        asked.ElicitationId.Should().Be("e-1");
+        (await NextAsync<ToolEndEvent>(output, seen, ct)).Refusal.Should().Be(ToolRefusalCodes.AwaitingInput);
+        await NextAsync<TurnEndEvent>(output, seen, ct);
+        p.Plugins.Reissued.Should().BeEmpty("nothing is sent again before the server says the step is done");
+
+        p.Plugins.Manager.ElicitationCompleted += Raise.EventWith(p.Plugins.Manager, new McpElicitationCompletedEventArgs("conn", "e-1"));
+
+        var outcome = await NextAsync<ToolEndEvent>(output, seen, ct);
+        outcome.CallId.Should().Be("call-1", "the outcome is a second tool_end for the same call");
+        outcome.Success.Should().BeTrue();
+        outcome.Output.Should().Be("connected (accept)");
+        await NextAsync<TurnEndEvent>(output, seen, ct);
+        input.Complete();
+        await run;
+
+        var sent = p.Plugins.Reissued.Should().ContainSingle().Subject;
+        sent.Entry.RequestState.Should().Be("state-1");
+        sent.Answers["r1"].Action.Should().Be(ElicitationActions.Accept, "the server judges: accept here means send again");
+        p.Model.Requests[^1].Last(m => m.Role == ChatRole.User).Text.Should().StartWith("[Input outcome]").And.Contain("call-1");
+
+        var restarted = await StartAsync(TimeSpan.FromMinutes(5), recorded: true, ct);
+        restarted.PendingInputs.Should().BeEmpty("the notification settled the question like an answer");
+    }
+
+    // Both signals can arrive (the person answered on a device that tells this host as well): the first is the answer.
+    [Fact]
+    public async Task ACompletionNotification_AndAClientsAnswer_SendTheCallAgainOnce()
+    {
+        var ct = WithTimeout();
+        var p = await StartAsync(TimeSpan.FromMinutes(5), recorded: false, ct);
+        var input = new LineInput();
+        var output = new LineOutput();
+        var run = Runner(p).RunAsync(input, output, ct);
+        var seen = new List<ServerEvent>();
+
+        input.Enqueue("""{"type":"user_message","content":"connect: the bank"}""");
+        var asked = await NextAsync<ElicitationRequestEvent>(output, seen, ct);
+        await NextAsync<TurnEndEvent>(output, seen, ct);
+
+        p.Plugins.Manager.ElicitationCompleted += Raise.EventWith(p.Plugins.Manager, new McpElicitationCompletedEventArgs("conn", "e-1"));
+        input.Enqueue(Send(new ElicitationResponseRequest(ElicitationActions.Decline, asked.Id)));
+        await NextAsync<ToolEndEvent>(output, seen, ct);
+        await NextAsync<TurnEndEvent>(output, seen, ct);
+        input.Complete();
+        await run;
+
+        p.Plugins.Reissued.Should().ContainSingle().Which.Answers["r1"].Action.Should().Be(ElicitationActions.Accept, "the notification came first");
+    }
+
+    // A notification names one server's one question: another id, another plugin, or no released call is no answer.
+    [Theory]
+    [InlineData("conn", "e-9")]
+    [InlineData("other", "e-1")]
+    public async Task ACompletionNotification_ForAnotherQuestionOrPlugin_IsIgnored_AndTheQuestionStaysOpen(string plugin, string elicitationId)
+    {
+        var ct = WithTimeout();
+        var p = await StartAsync(TimeSpan.FromMinutes(5), recorded: false, ct);
+        var input = new LineInput();
+        var output = new LineOutput();
+        var run = Runner(p).RunAsync(input, output, ct);
+        var seen = new List<ServerEvent>();
+
+        input.Enqueue("""{"type":"user_message","content":"connect: the bank"}""");
+        var asked = await NextAsync<ElicitationRequestEvent>(output, seen, ct);
+        await NextAsync<TurnEndEvent>(output, seen, ct);
+
+        p.Plugins.Manager.ElicitationCompleted += Raise.EventWith(p.Plugins.Manager, new McpElicitationCompletedEventArgs(plugin, elicitationId));
+        await Task.Delay(300, ct);
+        p.Plugins.Reissued.Should().BeEmpty("the notification does not name this question");
+
+        input.Enqueue(Send(new ElicitationResponseRequest(ElicitationActions.Accept, asked.Id)));
+        (await NextAsync<ToolEndEvent>(output, seen, ct)).Success.Should().BeTrue("the question was still open to its client");
+        input.Complete();
+        await run;
+        p.Plugins.Reissued.Should().ContainSingle();
+    }
+
+    // The manager releases the call and the server's notification races its report: the answer is kept for the registration.
+    [Fact]
+    public async Task ACompletionNotification_ThatComesBeforeTheManagerReportsTheReleasedCall_AnswersItWhenReported()
+    {
+        var ct = WithTimeout();
+        var p = await StartAsync(TimeSpan.FromMinutes(5), recorded: false, ct);
+        var answers = new List<AwaitingInputAnswer>();
+        var published = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var attached = p.Bridge.Attach(
+            (evt, _) =>
+            {
+                if (evt is ElicitationRequestEvent)
+                {
+                    published.TrySetResult();
+                }
+
+                return Task.CompletedTask;
+            },
+            null,
+            answers.Add);
+
+        var question = Question("7");
+        using var release = new CancellationTokenSource();
+        var ask = p.Bridge.ElicitAsync("conn", new McpCallInfo("connect_account", "call-7"), question, release.Token).AsTask();
+        await published.Task.WaitAsync(ct);
+        await release.CancelAsync();
+        await FluentActions.Awaiting(() => ask).Should().ThrowAsync<OperationCanceledException>();
+
+        p.Plugins.Manager.ElicitationCompleted += Raise.EventWith(p.Plugins.Manager, new McpElicitationCompletedEventArgs("conn", "e-7"));
+        answers.Should().BeEmpty("the call is not reported released yet");
+
+        var entry = new McpAwaitingInput(
+            "conn", "connect_account", new Dictionary<string, object?> { ["what"] = "the bank" }, "state-1",
+            new Dictionary<string, ElicitRequestParams> { ["r1"] = question }, "call-7");
+        p.Plugins.Manager.CallAwaitingInput += Raise.EventWith(p.Plugins.Manager, new McpAwaitingInputEventArgs(entry));
+
+        var answered = answers.Should().ContainSingle().Subject;
+        answered.Action.Should().Be(ElicitationActions.Accept);
+        answered.Wait.Entry.CallId.Should().Be("call-7");
+    }
+
     // A deferred approval's call runs outside the model's loop: released there, it is still the model's call - awaiting, not
     // finished, and answered under the call id the client knows
     [Fact]

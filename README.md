@@ -847,7 +847,11 @@ normally, the next `user_message` is answered, and the `elicitation_request` sta
 the server opens a turn of its own: the call is sent again to its MCP server with the person's answer (the stored arguments and
 the server's own state), a second `tool_end` for the same `CallId` carries the outcome - the server judges the answer and its
 state, so a refusal of a state it no longer honours is that outcome - and the model gets a message telling it what became of the
-call. A server that asks again ends the call as awaiting again, with a new `elicitation_request` and no message to the model. The
+call. The person need not answer through a client: when the MCP server reports the question answered
+(`notifications/elicitation/complete` naming its `ElicitationId`), the call is sent again as if a client had answered `accept` -
+the same turn, the permission rules asked once more, the same expiry - and the server judges whether the step was really done; a
+client's answer that arrives as well finds the question already taken. A notification that names no released call is ignored.
+It needs the IronHive.Agent release that adds `IMcpPluginManager.ElicitationCompleted` for this. A server that asks again ends the call as awaiting again, with a new `elicitation_request` and no message to the model. The
 question expires `approval.timeoutSeconds` after it was first sent (set that to how long a person may take; a
 `deferAfterSeconds` at or above it never releases, because the wait ends at that limit first); an expired call is
 not sent again, its second `tool_end` carries `Refusal: timed_out`, and the model is told. An answer that cannot be used is not
