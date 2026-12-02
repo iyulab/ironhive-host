@@ -78,6 +78,12 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
         [Description("Do not read the working folder as configuration: .env, .ironhive/config.yaml, permissions and plugin files, and a plugins.* file at its root are skipped; relative skills.roots and delegation.agentsDirectory are refused (env: IRONHIVE_NO_WORKSPACE_CONFIG=1)")]
         public bool NoWorkspaceConfig { get; init; }
 
+        // Read before the container is built, like the switch above. The host's own plugin source: the one way to give the engine MCP
+        // plugins when the working folder is not read as configuration. Read with or without the switch.
+        [CommandOption("--plugins-file <PATH>")]
+        [Description("MCP plugins file the host supplies (absolute path; .json, .yaml or .yml). It is then the only plugin source: the working folder's plugin files are not read, with or without --no-workspace-config (env: IRONHIVE_PLUGINS_FILE)")]
+        public string? PluginsFile { get; init; }
+
         [CommandOption("--max-iterations <N>")]
         [Description("Model-call rounds allowed in this turn (overrides chatBehavior.maximumIterationsPerRequest)")]
         public int? MaxIterations { get; init; }

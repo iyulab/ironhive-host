@@ -17,7 +17,9 @@ try
     var services = new ServiceCollection();
     // Whether the working folder configures this run is decided here, once, before the container assembles the configuration.
     services.AddIronHiveServices(WorkspaceConfigPolicy.From(
-        args, Environment.GetEnvironmentVariable(WorkspaceConfigPolicy.EnvironmentVariable)));
+        args,
+        Environment.GetEnvironmentVariable(WorkspaceConfigPolicy.EnvironmentVariable),
+        Environment.GetEnvironmentVariable(WorkspaceConfigPolicy.PluginsFileEnvironmentVariable)));
 
     var registrar = new TypeRegistrar(services);
     var app = new CommandApp<DefaultCommand>(registrar);

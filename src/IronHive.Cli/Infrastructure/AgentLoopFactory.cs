@@ -396,8 +396,9 @@ public sealed partial class AgentLoopFactory : IHostAgentLoopFactory
         }
 
         // The plugin files sit in the working folder (.ironhive/plugins.* and plugins.* at its root) and each entry names a
-        // program to start; a run that does not read the folder as configuration starts none of them.
-        if (_workspace.SkipsWorkingFolder)
+        // program to start; a run that does not read the folder as configuration starts none of them. A file the host itself
+        // named (--plugins-file / IRONHIVE_PLUGINS_FILE) is not the folder's: it is the run's only plugin source either way.
+        if (_workspace.SkipsWorkingFolder && _workspace.PluginsFile is null)
         {
             return;
         }
@@ -405,9 +406,12 @@ public sealed partial class AgentLoopFactory : IHostAgentLoopFactory
         // Thread-safe: load plugin config only once per factory lifetime
         if (Interlocked.CompareExchange(ref _mcpPluginsLoaded, 1, 0) == 0)
         {
+            // The host's own statement of what the engine needs: a file that cannot be read stops the start, instead of leaving the
+            // engine without the tools the host depends on. Its entries that fail to connect stay resilient, like any plugin's.
+            var hostConfig = _workspace.PluginsFile is { } hostFile ? ReadHostPluginsFile(hostFile) : null;
             try
             {
-                var config = McpPluginsConfigLoader.LoadFromDefault();
+                var config = hostConfig ?? McpPluginsConfigLoader.LoadFromDefault();
                 foreach (var issue in config.Issues)
                 {
                     if (issue.Kind == McpConfigIssueKind.Refused)
@@ -454,6 +458,32 @@ public sealed partial class AgentLoopFactory : IHostAgentLoopFactory
 
         // Followed even when no plugin is connected yet: those that failed at start are connected later (PendingPlugins).
         _mcpTools?.Track(tools, byPlugin);
+    }
+
+    // The path is the host's own (an argument or a variable of the process), never the folder's. It must be absolute: a relative one
+    // would be resolved in the working folder, which is the place this option exists to stay out of.
+    private static McpPluginsConfig ReadHostPluginsFile(string path)
+    {
+        if (!Path.IsPathFullyQualified(path))
+        {
+            throw new InvalidOperationException(
+                $"The plugins file '{path}' (--plugins-file / IRONHIVE_PLUGINS_FILE) must be an absolute path.");
+        }
+
+        if (!File.Exists(path))
+        {
+            throw new FileNotFoundException($"The plugins file '{path}' (--plugins-file / IRONHIVE_PLUGINS_FILE) does not exist.", path);
+        }
+
+        try
+        {
+            return McpPluginsConfigLoader.LoadFromFile(path);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Not JSON or YAML, a root that is not an object, an extension the reader does not know, a file it cannot open.
+            throw new InvalidOperationException($"The plugins file '{path}' (--plugins-file / IRONHIVE_PLUGINS_FILE) cannot be read: {ex.Message}", ex);
+        }
     }
 
     // A skill file the agent layer refused is invisible otherwise: the loader drops it and the agent just lacks the skill. The path and the

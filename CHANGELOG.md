@@ -5,6 +5,11 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to 0.x pre-1.0 versioning (breaking changes are expected).
 
+## Unreleased
+
+### Added
+- **`run --plugins-file <absolute path>` (and `IRONHIVE_PLUGINS_FILE` for every command) gives the engine MCP plugins from a file the host supplies, with or without `--no-workspace-config`.** Under the switch there was no plugin source left (the folder's files are skipped and there is no home-level one), so a host that runs the agent in a writable folder could not give it any tool. The file (`.json`, `.yaml` or `.yml`, the format of `.ironhive/plugins.*`) is then the run's only plugin source - the folder's plugin files are not read beside it - and is taken only from the process's own arguments or environment. A relative path, a missing file and a file that cannot be read fail the start (`start_failed` under `run --server`). Off unless given; nothing changes for a run that does not name a file.
+
 ## 0.85.0 — 2026-12-02
 
 ### Added

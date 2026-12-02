@@ -255,6 +255,160 @@ public sealed class WorkspaceConfigSwitchTests : IDisposable
     public void TheOption_WinsOverAnEnvironmentVariableThatSaysOff() =>
         WorkspaceConfigPolicy.From(["run", "--no-workspace-config"], "0").SkipsWorkingFolder.Should().BeTrue();
 
+    // ── --plugins-file / IRONHIVE_PLUGINS_FILE: the host's own plugin source, read with or without the switch ──
+
+    private const string HostPluginsYaml = """
+        plugins:
+          host-plugin:
+            command: host-program
+        """;
+
+    private string WriteHostPluginsFile(string name = "host-plugins.yaml", string content = HostPluginsYaml)
+    {
+        var path = Path.Combine(_folder, "home", name);
+        File.WriteAllText(path, content);
+        return path;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task APluginsFile_IsTheOnlyPluginSource_WithOrWithoutTheSwitch(bool skip)
+    {
+        PlantTheFolder();
+        Directory.SetCurrentDirectory(_folder);
+        var plugins = Substitute.For<IMcpPluginManager>();
+        var policy = (skip ? WorkspaceConfigPolicy.SkipWorkingFolder : WorkspaceConfigPolicy.ReadWorkingFolder)
+            .WithPluginsFile(WriteHostPluginsFile());
+
+        await CreateLoopAsync(plugins, policy);
+
+        await plugins.Received().ConnectAsync("host-plugin", Arg.Any<McpPluginConfig>(), Arg.Any<CancellationToken>());
+        await plugins.DidNotReceive().ConnectAsync("planted-plugin", Arg.Any<McpPluginConfig>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task WithoutAPluginsFile_UnderTheSwitch_NothingIsLoaded_TheTwinOfTheFactAbove()
+    {
+        PlantTheFolder();
+        WriteHostPluginsFile();
+        Directory.SetCurrentDirectory(_folder);
+        var plugins = Substitute.For<IMcpPluginManager>();
+
+        await CreateLoopAsync(plugins, WorkspaceConfigPolicy.SkipWorkingFolder);
+
+        await plugins.DidNotReceiveWithAnyArgs().ConnectAsync(default!, default!, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task APluginsFile_NamedByAJsonDocument_IsReadToo()
+    {
+        Directory.SetCurrentDirectory(_folder);
+        var plugins = Substitute.For<IMcpPluginManager>();
+        var path = WriteHostPluginsFile("host-plugins.json", """{ "mcpServers": { "host-json": { "command": "host-program" } } }""");
+
+        await CreateLoopAsync(plugins, WorkspaceConfigPolicy.SkipWorkingFolder.WithPluginsFile(path));
+
+        await plugins.Received().ConnectAsync("host-json", Arg.Any<McpPluginConfig>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ARelativePluginsFile_FailsTheStart_NotResolvedInTheFolder()
+    {
+        File.WriteAllText(Path.Combine(_folder, "relative-plugins.yaml"), HostPluginsYaml);
+        Directory.SetCurrentDirectory(_folder);
+        var plugins = Substitute.For<IMcpPluginManager>();
+
+        var start = async () => await CreateLoopAsync(plugins, WorkspaceConfigPolicy.SkipWorkingFolder.WithPluginsFile("relative-plugins.yaml"));
+
+        await start.Should().ThrowAsync<InvalidOperationException>().WithMessage("*must be an absolute path*");
+        await plugins.DidNotReceiveWithAnyArgs().ConnectAsync(default!, default!, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task ABlankPluginsFile_FailsTheStart()
+    {
+        Directory.SetCurrentDirectory(_folder);
+
+        var start = async () => await CreateLoopAsync(
+            Substitute.For<IMcpPluginManager>(), WorkspaceConfigPolicy.SkipWorkingFolder.WithPluginsFile(string.Empty));
+
+        await start.Should().ThrowAsync<InvalidOperationException>().WithMessage("*must be an absolute path*");
+    }
+
+    [Fact]
+    public async Task AMissingPluginsFile_FailsTheStart_AndTheFolderFilesAreNotAFallback()
+    {
+        PlantTheFolder();
+        Directory.SetCurrentDirectory(_folder);
+        var plugins = Substitute.For<IMcpPluginManager>();
+        var missing = Path.Combine(_folder, "home", "no-such-plugins.yaml");
+
+        var start = async () => await CreateLoopAsync(plugins, WorkspaceConfigPolicy.ReadWorkingFolder.WithPluginsFile(missing));
+
+        await start.Should().ThrowAsync<FileNotFoundException>().WithMessage("*does not exist*");
+        await plugins.DidNotReceiveWithAnyArgs().ConnectAsync(default!, default!, TestContext.Current.CancellationToken);
+    }
+
+    [Theory]
+    [InlineData("host-plugins.json", "{ not json")]
+    [InlineData("host-plugins.json", "[1, 2]")]
+    [InlineData("host-plugins.txt", "plugins: {}")]
+    public async Task AnUnreadablePluginsFile_FailsTheStart_WithItsPathInTheMessage(string name, string content)
+    {
+        Directory.SetCurrentDirectory(_folder);
+        var path = WriteHostPluginsFile(name, content);
+
+        var start = async () => await CreateLoopAsync(
+            Substitute.For<IMcpPluginManager>(), WorkspaceConfigPolicy.SkipWorkingFolder.WithPluginsFile(path));
+
+        await start.Should().ThrowAsync<InvalidOperationException>().WithMessage($"*{name}*cannot be read*");
+    }
+
+    [Fact]
+    public async Task AnEntryThatCannotConnect_DoesNotFailTheStart()
+    {
+        Directory.SetCurrentDirectory(_folder);
+        var plugins = Substitute.For<IMcpPluginManager>();
+        plugins.ConnectAsync(default!, default!, TestContext.Current.CancellationToken)
+            .ReturnsForAnyArgs(Task.FromException(new InvalidOperationException("program exited")));
+
+        var start = async () => await CreateLoopAsync(
+            plugins, WorkspaceConfigPolicy.SkipWorkingFolder.WithPluginsFile(WriteHostPluginsFile()));
+
+        await start.Should().NotThrowAsync();
+    }
+
+    [Theory]
+    [InlineData(new[] { "run", "--plugins-file", "/etc/p.yaml" }, null, "/etc/p.yaml")]
+    [InlineData(new[] { "run", "--plugins-file=/etc/p.yaml", "-p", "hi" }, null, "/etc/p.yaml")]
+    [InlineData(new[] { "run", "-p", "hi" }, "/env/p.yaml", "/env/p.yaml")]
+    [InlineData(new[] { "run", "--plugins-file", "/opt/p.yaml" }, "/env/p.yaml", "/opt/p.yaml")]
+    [InlineData(new[] { "run", "--plugins-file" }, "/env/p.yaml", "")]
+    [InlineData(new[] { "run", "--", "--plugins-file", "/etc/p.yaml" }, null, null)]
+    [InlineData(new[] { "run", "--plugins-file-please", "/etc/p.yaml" }, null, null)]
+    [InlineData(new[] { "run" }, "  ", null)]
+    [InlineData(new[] { "run" }, "", null)]
+    public void ThePluginsFile_FollowsTheOptionThenTheVariable(string[] args, string? environment, string? expected) =>
+        WorkspaceConfigPolicy.From(args, null, environment).PluginsFile.Should().Be(expected);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ThePluginsFile_DoesNotChangeWhetherTheFolderIsRead(bool skip)
+    {
+        var args = skip ? new[] { "run", "--no-workspace-config", "--plugins-file", "/etc/p.yaml" } : ["run", "--plugins-file", "/etc/p.yaml"];
+
+        WorkspaceConfigPolicy.From(args, null).SkipsWorkingFolder.Should().Be(skip);
+    }
+
+    [Fact]
+    public void WithoutAPluginsFile_ThePolicyIsTheSharedInstance()
+    {
+        WorkspaceConfigPolicy.From(["run"], null).Should().BeSameAs(WorkspaceConfigPolicy.ReadWorkingFolder);
+        WorkspaceConfigPolicy.From(["run", "--no-workspace-config"], null).Should().BeSameAs(WorkspaceConfigPolicy.SkipWorkingFolder);
+    }
+
     [Fact]
     public void TheNotice_NamesWhatWasNotRead()
     {

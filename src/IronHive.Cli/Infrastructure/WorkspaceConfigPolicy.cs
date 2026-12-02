@@ -29,7 +29,17 @@ public sealed class WorkspaceConfigPolicy
     /// <summary>The environment variable with the same meaning, for every command.</summary>
     public const string EnvironmentVariable = "IRONHIVE_NO_WORKSPACE_CONFIG";
 
-    private WorkspaceConfigPolicy(bool skipsWorkingFolder) => SkipsWorkingFolder = skipsWorkingFolder;
+    /// <summary>The <c>run</c> option that names the host's own MCP plugins file.</summary>
+    public const string PluginsFileOptionName = "--plugins-file";
+
+    /// <summary>The environment variable with the same meaning as <see cref="PluginsFileOptionName"/>, for every command.</summary>
+    public const string PluginsFileEnvironmentVariable = "IRONHIVE_PLUGINS_FILE";
+
+    private WorkspaceConfigPolicy(bool skipsWorkingFolder, string? pluginsFile = null)
+    {
+        SkipsWorkingFolder = skipsWorkingFolder;
+        PluginsFile = pluginsFile;
+    }
 
     /// <summary>The default: the working folder configures the run, as it always has.</summary>
     public static WorkspaceConfigPolicy ReadWorkingFolder { get; } = new(false);
@@ -41,17 +51,35 @@ public sealed class WorkspaceConfigPolicy
     public bool SkipsWorkingFolder { get; }
 
     /// <summary>
+    /// The MCP plugins file the host named, as written; null when it named none. When set it is the only plugin source of the
+    /// run, with or without <see cref="SkipsWorkingFolder"/>: the working folder's plugin files are not read beside it. The
+    /// path is checked where the plugins are loaded (it must be absolute and exist), so a bad value fails the start there.
+    /// </summary>
+    public string? PluginsFile { get; }
+
+    /// <summary>
+    /// The same policy with <paramref name="pluginsFile"/> as the host's plugins file; null names none. A value that is blank is
+    /// kept as given, so that the load refuses it - a host that wrote the option meant to supply plugins.
+    /// </summary>
+    public WorkspaceConfigPolicy WithPluginsFile(string? pluginsFile) =>
+        pluginsFile is null && PluginsFile is null ? this : new(SkipsWorkingFolder, pluginsFile);
+
+    /// <summary>
     /// Decides from the command-line tokens and the value of <see cref="EnvironmentVariable"/>. The option counts only
     /// before a bare <c>--</c>. The variable fails closed: unset, empty, <c>0</c> and <c>false</c> mean off; any other
     /// value (<c>1</c>, <c>true</c>, a misspelling of either) turns the switch on, because a host that wrote the variable
     /// meant to be protected.
     /// </summary>
-    public static WorkspaceConfigPolicy From(IEnumerable<string> arguments, string? environmentValue)
+    public static WorkspaceConfigPolicy From(IEnumerable<string> arguments, string? environmentValue, string? pluginsFileEnvironmentValue = null)
     {
         ArgumentNullException.ThrowIfNull(arguments);
 
-        foreach (var argument in arguments)
+        var skips = false;
+        string? pluginsFile = null;
+        var tokens = arguments.ToList();
+        for (var i = 0; i < tokens.Count; i++)
         {
+            var argument = tokens[i];
             if (argument == "--")
             {
                 break;
@@ -59,15 +87,32 @@ public sealed class WorkspaceConfigPolicy
 
             if (string.Equals(argument, OptionName, StringComparison.Ordinal))
             {
-                return SkipWorkingFolder;
+                skips = true;
+            }
+            else if (string.Equals(argument, PluginsFileOptionName, StringComparison.Ordinal))
+            {
+                // The value is the next token, whatever it looks like; a missing one reads as an empty value (the parser refuses it).
+                pluginsFile = i + 1 < tokens.Count ? tokens[++i] : string.Empty;
+            }
+            else if (argument.StartsWith(PluginsFileOptionName + "=", StringComparison.Ordinal))
+            {
+                pluginsFile = argument[(PluginsFileOptionName.Length + 1)..];
             }
         }
 
-        var value = environmentValue?.Trim();
-        var off = string.IsNullOrEmpty(value)
-            || string.Equals(value, "0", StringComparison.Ordinal)
-            || string.Equals(value, "false", StringComparison.OrdinalIgnoreCase);
-        return off ? ReadWorkingFolder : SkipWorkingFolder;
+        if (!skips)
+        {
+            var value = environmentValue?.Trim();
+            var off = string.IsNullOrEmpty(value)
+                || string.Equals(value, "0", StringComparison.Ordinal)
+                || string.Equals(value, "false", StringComparison.OrdinalIgnoreCase);
+            skips = !off;
+        }
+
+        // The option wins over the variable; an unset or empty variable names nothing.
+        var fromEnvironment = string.IsNullOrWhiteSpace(pluginsFileEnvironmentValue) ? null : pluginsFileEnvironmentValue.Trim();
+        var policy = skips ? SkipWorkingFolder : ReadWorkingFolder;
+        return policy.WithPluginsFile(pluginsFile ?? fromEnvironment);
     }
 
     /// <summary>What a run with the switch on did not read, as one line for stderr.</summary>
