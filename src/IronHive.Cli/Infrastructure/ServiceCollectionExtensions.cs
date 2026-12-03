@@ -630,19 +630,28 @@ public static class ServiceCollectionExtensions
         },
     };
 
-    private static void RegisterProviders(IServiceCollection services, IronHiveConfig config)
+    private static bool IsLocalProviderName(string name) =>
+        name.Equals("lmsupply", StringComparison.OrdinalIgnoreCase) || name.Equals("local", StringComparison.OrdinalIgnoreCase);
+
+    internal static void RegisterProviders(IServiceCollection services, IronHiveConfig config)
     {
         // ironhive 0.8.0 removed the keyed provider registry (HiveServiceBuilder/IHiveService.Providers).
         // IHiveService itself was only ever used here as a lookup for the raw generator/finder instances
         // this method registered a few lines above -- nothing else in this codebase consumes it -- so
         // providers are now constructed directly instead of round-tripping through IHiveServiceBuilder.
-        var declaredProblems = ProviderBlocks.Problems(config);
-        if (declaredProblems.Count > 0)
+        // A problem of the configuration, or a provider that cannot be built, fails the use of a provider with the reason -
+        // not the assembly of the program: `config`, `set`, `unset` and `doctor` are how it is found and repaired.
+        var problems = ProviderBlocks.Problems(config);
+        var refusal = problems.Count > 0 ? "config.yaml: " + string.Join("; ", problems) + "." : null;
+        var failures = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var unusable = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (refusal is not null)
         {
-            throw new InvalidOperationException("config.yaml: " + string.Join("; ", declaredProblems) + ".");
+            failures["config.yaml"] = refusal;
         }
 
         var providersDict = new Dictionary<string, IChatClientProvider>(StringComparer.OrdinalIgnoreCase);
+        IChatClientProvider Refused() => throw new InvalidOperationException(refusal);
 
         // One registration per configured block, in ProviderBlocks order; the first configured one is the default
         // (--provider overrides it; README «Providers» lists the order).
@@ -650,17 +659,47 @@ public static class ServiceCollectionExtensions
         var factories = ProviderFactories(config);
         foreach (var block in ProviderBlocks.Configured(config))
         {
-            var provider = factories.TryGetValue(block.Name, out var create)
-                ? create()
-                : throw new InvalidOperationException($"Provider block '{block.Name}' has no registration.");
-            providersDict[block.Name] = provider;
-            foreach (var alias in block.Aliases)
+            if (!factories.TryGetValue(block.Name, out var create))
             {
-                providersDict[alias] = provider;
+                throw new InvalidOperationException($"Provider block '{block.Name}' has no registration.");
+            }
+
+            var provider = new DeferredChatClientProvider(block.Name, refusal is null ? create : Refused);
+            var failure = refusal ?? provider.TryBuild();
+            if (failure is not null && refusal is null)
+            {
+                failures[block.Name] = failure;
+            }
+
+            foreach (var name in block.Aliases.Prepend(block.Name))
+            {
+                providersDict[name] = provider;
+                if (failure is not null)
+                {
+                    unusable.Add(name);
+                }
             }
 
             defaultProvider ??= provider;
         }
+
+        if (refusal is not null)
+        {
+            // An entry the file names but that is not complete answers to its id with the reason, not with «not found».
+            foreach (var id in config.Providers.Select(e => e.Id?.Trim()))
+            {
+                if (!string.IsNullOrEmpty(id) && !IsLocalProviderName(id) &&
+                    providersDict.TryAdd(id, new DeferredChatClientProvider(id, Refused)))
+                {
+                    unusable.Add(id);
+                }
+            }
+
+            // With no complete block either, local inference must not quietly take the place of the provider the file means.
+            defaultProvider ??= new DeferredChatClientProvider("config.yaml", Refused);
+        }
+
+        services.AddSingleton(new ProviderStartup(failures, unusable));
 
         // LMSupply chat provider — registered exactly once, always, so /model can select it even
         // when it is not the enabled fallback; when disabled in config it is registered on a copy

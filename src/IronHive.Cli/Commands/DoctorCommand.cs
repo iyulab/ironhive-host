@@ -17,10 +17,12 @@ public class DoctorCommand : AsyncCommand<DoctorCommand.Settings>
     private readonly ConfigurationManager _configManager;
     private readonly IChatClientFactory _clientFactory;
     private readonly WorkspaceConfigPolicy _workspace;
+    private readonly ProviderStartup? _startup;
 
     public DoctorCommand(IronHiveConfig config, ConfigurationManager configManager, IChatClientFactory clientFactory,
-        WorkspaceConfigPolicy? workspace = null)
+        WorkspaceConfigPolicy? workspace = null, ProviderStartup? startup = null)
     {
+        _startup = startup;
         _config = config;
         _configManager = configManager;
         _clientFactory = clientFactory;
@@ -120,6 +122,19 @@ public class DoctorCommand : AsyncCommand<DoctorCommand.Settings>
             PrintCheck(false, $"config: {problem}");
         }
 
+        // A complete block that could not be built (its key source gave nothing, a setting the library refuses).
+        foreach (var (name, reason) in _startup?.Failures ?? new Dictionary<string, string>())
+        {
+            if (providerProblems.Count > 0)
+            {
+                break; // the configuration's own problems are listed above, one by one
+            }
+
+            hasErrors = true;
+            PrintCheck(false, $"{name}: {reason}");
+            recommendations.Add($"Fix the {name} settings or what its key source reads");
+        }
+
         var providers = ProviderBlocks.All
             .Select(p => (name: p.Name, configured: p.IsConfigured(_config), model: p.Model(_config)))
             .Concat(providerProblems.Count > 0 ? [] : ProviderBlocks.Declared(_config).Select(p => (name: p.Name, configured: true, model: p.Model(_config))))
@@ -131,6 +146,17 @@ public class DoctorCommand : AsyncCommand<DoctorCommand.Settings>
             if (configured)
             {
                 configuredCount++;
+                if (_startup?.Failures.ContainsKey(name) == true)
+                {
+                    continue; // listed above with what failed; a check mark here would contradict it
+                }
+
+                if (_startup?.Unusable.Contains(name) == true)
+                {
+                    PrintCheck(false, $"{name} - refused until the problems above are fixed", isWarning: true);
+                    continue;
+                }
+
                 var modelInfo = !string.IsNullOrEmpty(model) ? $" ({model})" : "";
                 PrintCheck(true, $"{name}{modelInfo}");
             }
@@ -140,7 +166,12 @@ public class DoctorCommand : AsyncCommand<DoctorCommand.Settings>
             }
         }
 
-        if (configuredCount == 0)
+        if (providerProblems.Count > 0)
+        {
+            // What is in use cannot be concluded from a configuration that is refused as it stands.
+            recommendations.Add("Fix the configuration problems listed under Providers");
+        }
+        else if (configuredCount == 0)
         {
             hasErrors = true;
             PrintCheck(false, "No provider configured");
@@ -193,7 +224,8 @@ public class DoctorCommand : AsyncCommand<DoctorCommand.Settings>
     private async Task<bool> CheckConnectivityAsync(List<string> recommendations, bool verbose, CancellationToken cancellationToken)
     {
         var allOk = true;
-        var availableProviders = _clientFactory.AvailableProviders;
+        // A provider that cannot be built is reported above; asking it for models would only read as an empty list.
+        var availableProviders = _clientFactory.AvailableProviders.Where(name => _startup?.Unusable.Contains(name) != true).ToList();
 
         if (availableProviders.Count == 0)
         {

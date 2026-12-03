@@ -371,12 +371,12 @@ openaiCompatible:
   apiKeySource: file:/var/run/secrets/tokens/gateway   # or env:GATEWAY_TOKEN
 ```
 
-The file or variable holds the key alone (the wire writes its own header). It is read when the provider's client is created -
-at start-up for the named blocks - and again on every request, the model list included, so a rotated key goes out on the next
-one. Nothing is sent without it: a missing or empty value fails the start, or that request, naming the setting; there is no
-fallback to an older key or to no key. Setting both `apiKey` and `apiKeySource`, or a text that is not `env:NAME` /
-`file:PATH`, stops the start-up (`ironhive doctor` reports it), and so does a `keyHeader` the `Anthropic` or `GoogleAI` wire
-writes only once, when that entry's client is created. With a source, the block's key variable (`OPENAI_API_KEY`, ...) does
+The file or variable holds the key alone (the wire writes its own header). It is read when the provider's client is created
+and again on every request, the model list included, so a rotated key goes out on the next one. Nothing is sent without it: a
+missing or empty value fails what needs that provider, naming the setting; there is no fallback to an older key, to no key or
+to another provider. Setting both `apiKey` and `apiKeySource`, or a text that is not `env:NAME` / `file:PATH`, refuses the
+remote providers until it is fixed, and a `keyHeader` the `Anthropic` or `GoogleAI` wire writes only once fails the entry
+that sets it. `ironhive doctor` reports each, and `config`, `set` and `unset` keep working. With a source, the block's key variable (`OPENAI_API_KEY`, ...) does
 not replace it, and the variable an `env:` source names is removed from the shell tool's commands like the other provider keys
 (`shell.environment.passthrough` keeps it). A working folder's `.ironhive/config.yaml` can name a source like any other
 setting; `--no-workspace-config` reads none of that file.
@@ -399,7 +399,7 @@ providers:
 ```
 
 `id`, `wire`, `baseUrl` and `model` are required. An entry that is incomplete, repeats an `id`, or takes a built-in provider's name
-(`openai`, `claude`, `lmsupply`, ...) stops the start-up with the entry named; `ironhive doctor` reports the same. A key placement the wire cannot
+(`openai`, `claude`, `lmsupply`, ...) refuses the remote providers with the entry named; `ironhive doctor` reports the same. A key placement the wire cannot
 carry (`x-api-key` or a non-Bearer `Authorization` on `Anthropic`, `Authorization` on `GoogleAI`) is refused when the client is created. Edit the file
 directly - `ironhive set` does not write lists. The format is `ProviderDeclaration` of the `IronHive.Providers.Declarations` package.
 

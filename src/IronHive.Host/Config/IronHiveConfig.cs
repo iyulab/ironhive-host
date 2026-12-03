@@ -69,7 +69,15 @@ public class IronHiveConfig
     /// declares (<c>OpenAIChatCompletions</c>, <c>OpenAIResponses</c>, <c>Anthropic</c>, <c>GoogleAI</c>). They come after the
     /// named blocks above in the default order. Edit <c>config.yaml</c>; <c>ironhive set</c> does not write lists.
     /// </summary>
-    public List<DeclaredProviderConfig> Providers { get; set; } = [];
+    public List<DeclaredProviderConfig> Providers
+    {
+        get => _providers;
+        // `providers:` with nothing under it, or an item with nothing in it, is read as an empty list or an incomplete entry
+        // (reported with the others), not as null.
+        set => _providers = value is null ? [] : value.Contains(null!) ? [.. value.Select(e => e ?? new DeclaredProviderConfig())] : value;
+    }
+
+    private List<DeclaredProviderConfig> _providers = [];
 
     /// <summary>
     /// Permission configuration for pattern-based allow/deny/ask rules.

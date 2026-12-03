@@ -111,7 +111,7 @@ public class DefaultCommand : AsyncCommand<DefaultCommand.Settings>
         // Handle session resumption
         Session? session = null;
         var projectPath = Directory.GetCurrentDirectory();
-        var model = settings.Model ?? "default";
+        var resuming = !settings.Continue && !string.IsNullOrEmpty(settings.ResumeSessionId);
 
         if (settings.Continue)
         {
@@ -123,48 +123,55 @@ public class DefaultCommand : AsyncCommand<DefaultCommand.Settings>
             else
             {
                 AnsiConsole.MarkupLine($"[grey]Continuing session: [cyan]{session.Id}[/][/]");
-                model = session.Model;
             }
         }
-        else if (!string.IsNullOrEmpty(settings.ResumeSessionId))
+        else if (resuming)
         {
-            session = await _sessionManager.LoadSessionAsync(settings.ResumeSessionId, cancellationToken: cancellationToken);
+            session = await _sessionManager.LoadSessionAsync(settings.ResumeSessionId!, cancellationToken: cancellationToken);
             if (session is null)
             {
                 AnsiConsole.MarkupLine($"[red]Session not found: {settings.ResumeSessionId}[/]");
                 return 1;
             }
-
-            // Fork the session if requested
-            if (settings.Fork)
-            {
-                var originalId = session.Id;
-                session = await _sessionManager.ForkSessionAsync(session, cancellationToken: cancellationToken);
-                AnsiConsole.MarkupLine($"[grey]Forked session [cyan]{originalId}[/] → [cyan]{session.Id}[/][/]");
-            }
-            else
-            {
-                AnsiConsole.MarkupLine($"[grey]Resuming session: [cyan]{session.Id}[/][/]");
-            }
-
-            model = session.Model;
         }
 
-        // Create new session if not resuming
-        session ??= await _sessionManager.CreateSessionAsync(projectPath, model, cancellationToken: cancellationToken);
-
-        // Every turn of this run is written to the session, so --continue / --resume pick up where it stopped
-        _recorder = new SessionTurnRecorder(_sessionManager, session);
-
-        // Create agent loop with optional model/provider override
-        var agentLoop = await _factory.CreateAsync(new AgentLoopFactoryOptions
+        // Create agent loop with optional model/provider override - before a session is created or forked, so a start that
+        // fails leaves none behind.
+        IAgentLoop agentLoop;
+        try
         {
-            Provider = settings.Provider,
-            Model = settings.Model
-        }, cancellationToken);
+            agentLoop = await _factory.CreateAsync(new AgentLoopFactoryOptions
+            {
+                Provider = settings.Provider,
+                Model = settings.Model
+            }, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            // A provider that cannot be used - not configured, or refused by its settings - ends the session as an error.
+            AnsiConsole.MarkupLine($"[red]Error:[/] {Markup.Escape(ex.Message)}");
+            return 1;
+        }
 
         try
         {
+            if (resuming && settings.Fork)
+            {
+                var originalId = session!.Id;
+                session = await _sessionManager.ForkSessionAsync(session, cancellationToken: cancellationToken);
+                AnsiConsole.MarkupLine($"[grey]Forked session [cyan]{originalId}[/] → [cyan]{session.Id}[/][/]");
+            }
+            else if (resuming)
+            {
+                AnsiConsole.MarkupLine($"[grey]Resuming session: [cyan]{session!.Id}[/][/]");
+            }
+
+            // Create new session if not resuming
+            session ??= await _sessionManager.CreateSessionAsync(projectPath, settings.Model ?? "default", cancellationToken: cancellationToken);
+
+            // Every turn of this run is written to the session, so --continue / --resume pick up where it stopped
+            _recorder = new SessionTurnRecorder(_sessionManager, session);
+
             // Show configuration info
             if (settings.Model is not null || settings.Provider is not null)
             {

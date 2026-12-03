@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Text.Json;
 using IronHive.Agent.Providers;
+using IronHive.Cli.Infrastructure;
 using IronHive.Host.Config;
 using Spectre.Console;
 using Spectre.Console.Cli;
@@ -19,10 +20,12 @@ public class ModelsCommand : AsyncCommand<ModelsCommand.Settings>
     };
 
     private readonly IChatClientFactory _clientFactory;
+    private readonly ProviderStartup? _startup;
 
-    public ModelsCommand(IChatClientFactory clientFactory)
+    public ModelsCommand(IChatClientFactory clientFactory, ProviderStartup? startup = null)
     {
         _clientFactory = clientFactory;
+        _startup = startup;
     }
 
     public class Settings : CommandSettings
@@ -39,6 +42,12 @@ public class ModelsCommand : AsyncCommand<ModelsCommand.Settings>
     public override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellationToken)
     {
         IReadOnlyList<AvailableModelInfo> models;
+
+        // On stderr, so --json stays a JSON document: a provider that cannot be built lists no models, and says why here.
+        foreach (var reason in _startup?.Failures.Values ?? [])
+        {
+            await Console.Error.WriteLineAsync($"Warning: {reason}");
+        }
 
         if (!string.IsNullOrEmpty(settings.Provider))
         {
