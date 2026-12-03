@@ -209,7 +209,7 @@ public static class ServiceCollectionExtensions
                 plainClients: sp.GetRequiredService<PlainChatClients>().Factory,
                 chatBehavior: config.ChatBehavior,
                 historySummary: config.HistorySummary,
-                shell: config.Shell,
+                shell: config.ShellForTools(),
                 askUserHandler: sp.GetService<IMcpElicitationHandler>(),
                 askUserAvailable: () => sp.GetRequiredService<HitlBridge>().IsAttached,
                 workspace: workspace);
@@ -462,6 +462,7 @@ public static class ServiceCollectionExtensions
     internal static IronHive.Providers.Anthropic.AnthropicConfig CreateAnthropicConfig(CliConfig.AnthropicConfig configured) => new()
     {
         ApiKey = configured.ApiKey!,
+        ApiKeyResolver = ProviderKeySource.Resolver("anthropic", configured.ApiKeySource),
         StreamIdleTimeout = StreamIdleTimeout(configured.StreamIdleTimeoutSeconds, "anthropic"),
     };
 
@@ -470,6 +471,7 @@ public static class ServiceCollectionExtensions
     {
         BaseUrl = NormalizeEndpoint(configured.Endpoint ?? "https://api.openai.com/v1"),
         ApiKey = configured.ApiKey!,
+        ApiKeyResolver = ProviderKeySource.Resolver("openai", configured.ApiKeySource),
         StreamIdleTimeout = StreamIdleTimeout(configured.StreamIdleTimeoutSeconds, "openai"),
     };
 
@@ -481,6 +483,7 @@ public static class ServiceCollectionExtensions
             BaseUrl = "https://generativelanguage.googleapis.com/v1beta/",
         },
         ApiKey = configured.ApiKey!,
+        ApiKeyResolver = ProviderKeySource.Resolver("googleai", configured.ApiKeySource),
         StreamIdleTimeout = StreamIdleTimeout(configured.StreamIdleTimeoutSeconds, "googleai"),
     };
 
@@ -489,6 +492,7 @@ public static class ServiceCollectionExtensions
     {
         BaseUrl = configured.Endpoint.TrimEnd('/'),
         ApiKey = configured.ApiKey!,
+        ApiKeyResolver = ProviderKeySource.Resolver("xai", configured.ApiKeySource),
         StreamIdleTimeout = StreamIdleTimeout(configured.StreamIdleTimeoutSeconds, "xai"),
     };
 
@@ -510,6 +514,7 @@ public static class ServiceCollectionExtensions
     {
         BaseUrl = StripApiPath(configured.Endpoint!),
         ApiKey = configured.ApiKey!,
+        ApiKeyResolver = ProviderKeySource.Resolver("gpuStack", configured.ApiKeySource),
         CarryImageToolResultsAsUserMessage = configured.CarryToolImages ?? false,
         InstructionsPlacement = configured.InstructionsPlacement ?? InstructionsPlacement.SystemAppend,
         StreamIdleTimeout = StreamIdleTimeout(configured.StreamIdleTimeoutSeconds, "gpuStack"),
@@ -547,6 +552,7 @@ public static class ServiceCollectionExtensions
         BaseUrl = configured.Endpoint!.TrimEnd('/'),
         Path = string.Empty,
         ApiKey = string.IsNullOrWhiteSpace(configured.ApiKey) ? null : configured.ApiKey,
+        ApiKeyResolver = ProviderKeySource.Resolver("openaiCompatible", configured.ApiKeySource),
         CarryImageToolResultsAsUserMessage = configured.CarryToolImages ?? false,
         InstructionsPlacement = configured.InstructionsPlacement ?? InstructionsPlacement.SystemAppend,
         StreamIdleTimeout = StreamIdleTimeout(configured.StreamIdleTimeoutSeconds, "openaiCompatible"),
@@ -563,7 +569,7 @@ public static class ServiceCollectionExtensions
         {
             var captured = entry;
             // A declared provider is built per model by the factory, so a model reached over another wire gets its own adapter.
-            factories[captured.Id!.Trim()] = () => new DeclaredChatClientProvider(captured.ToDeclaration(), captured.Model!);
+            factories[captured.Id!.Trim()] = captured.CreateProvider;
         }
 
         return factories;
@@ -633,7 +639,7 @@ public static class ServiceCollectionExtensions
         var declaredProblems = ProviderBlocks.Problems(config);
         if (declaredProblems.Count > 0)
         {
-            throw new InvalidOperationException("config.yaml providers: " + string.Join("; ", declaredProblems) + ".");
+            throw new InvalidOperationException("config.yaml: " + string.Join("; ", declaredProblems) + ".");
         }
 
         var providersDict = new Dictionary<string, IChatClientProvider>(StringComparer.OrdinalIgnoreCase);

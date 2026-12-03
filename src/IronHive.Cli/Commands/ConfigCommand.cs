@@ -49,28 +49,33 @@ public class ConfigCommand : Command<ConfigCommand.Settings>
         // GpuStack configuration
         AddConfigRow(table, "gpuStack", "endpoint", _config.GpuStack.Endpoint);
         AddSecretRow(table, "gpuStack", "apiKey", _config.GpuStack.ApiKey);
+        AddKeySourceRow(table, "gpuStack", _config.GpuStack.ApiKey, _config.GpuStack.ApiKeySource);
         AddConfigRow(table, "gpuStack", "model", _config.GpuStack.Model);
         AddStatusRow(table, "gpuStack", "configured", _config.GpuStack.IsConfigured);
 
         // OpenAI configuration
         AddSecretRow(table, "openai", "apiKey", _config.OpenAI.ApiKey);
+        AddKeySourceRow(table, "openai", _config.OpenAI.ApiKey, _config.OpenAI.ApiKeySource);
         AddConfigRow(table, "openai", "model", _config.OpenAI.Model);
         AddConfigRow(table, "openai", "endpoint", _config.OpenAI.Endpoint);
         AddStatusRow(table, "openai", "configured", _config.OpenAI.IsConfigured);
 
         // Anthropic configuration
         AddSecretRow(table, "anthropic", "apiKey", _config.Anthropic.ApiKey);
+        AddKeySourceRow(table, "anthropic", _config.Anthropic.ApiKey, _config.Anthropic.ApiKeySource);
         AddConfigRow(table, "anthropic", "model", _config.Anthropic.Model);
         AddStatusRow(table, "anthropic", "configured", _config.Anthropic.IsConfigured);
 
         // Google AI configuration
         AddSecretRow(table, "googleai", "apiKey", _config.GoogleAI.ApiKey);
+        AddKeySourceRow(table, "googleai", _config.GoogleAI.ApiKey, _config.GoogleAI.ApiKeySource);
         AddConfigRow(table, "googleai", "model", _config.GoogleAI.Model);
         AddStatusRow(table, "googleai", "configured", _config.GoogleAI.IsConfigured);
 
         // Xai configuration
         AddConfigRow(table, "xai", "endpoint", _config.Xai.Endpoint);
         AddSecretRow(table, "xai", "apiKey", _config.Xai.ApiKey);
+        AddKeySourceRow(table, "xai", _config.Xai.ApiKey, _config.Xai.ApiKeySource);
         AddConfigRow(table, "xai", "model", _config.Xai.Model);
         AddStatusRow(table, "xai", "configured", _config.Xai.IsConfigured);
 
@@ -87,6 +92,7 @@ public class ConfigCommand : Command<ConfigCommand.Settings>
         // Generic OpenAI-compatible (Chat Completions) configuration
         AddConfigRow(table, "openaiCompatible", "endpoint", _config.OpenAICompatible.Endpoint);
         AddSecretRow(table, "openaiCompatible", "apiKey", _config.OpenAICompatible.ApiKey);
+        AddKeySourceRow(table, "openaiCompatible", _config.OpenAICompatible.ApiKey, _config.OpenAICompatible.ApiKeySource);
         AddConfigRow(table, "openaiCompatible", "model", _config.OpenAICompatible.Model);
         AddStatusRow(table, "openaiCompatible", "configured", _config.OpenAICompatible.IsConfigured);
 
@@ -120,6 +126,17 @@ public class ConfigCommand : Command<ConfigCommand.Settings>
         else
         {
             table.AddRow(section, key, "[green](set)[/]");
+        }
+    }
+
+    // Shown only when set. A source is not a secret, but a text that is not one may be a pasted key: it is not printed.
+    private static void AddKeySourceRow(Table table, string section, string? apiKey, string? source)
+    {
+        if (!string.IsNullOrWhiteSpace(source))
+        {
+            table.AddRow(section, "apiKeySource", ProviderKeySource.Problems(section, apiKey, source).Any()
+                ? "[red](set, but refused - see doctor)[/]"
+                : Markup.Escape(source));
         }
     }
 

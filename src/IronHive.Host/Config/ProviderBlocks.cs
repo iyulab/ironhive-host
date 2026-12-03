@@ -46,12 +46,14 @@ internal static class ProviderBlocks
     internal static IReadOnlyList<DeclaredProviderConfig> DeclaredEntries(IronHiveConfig config) => config.Providers;
 
     /// <summary>
-    /// What is wrong with the <c>providers:</c> list, by entry: an incomplete entry (id, baseUrl and model are needed), an
-    /// id used twice, an id that is a built-in block's name or alias (or <c>lmsupply</c> / <c>local</c>), an unknown wire. Nothing is dropped silently.
+    /// What is wrong with the providers as configured: in a named block, <c>apiKey</c> and <c>apiKeySource</c> both set or a
+    /// source that is not one; in the <c>providers:</c> list, by entry, the same, an incomplete entry (id, baseUrl and model
+    /// are needed), an id used twice, an id that is a built-in block's name or alias (or <c>lmsupply</c> / <c>local</c>), an
+    /// unknown wire. Nothing is dropped silently.
     /// </summary>
     public static IReadOnlyList<string> Problems(IronHiveConfig config)
     {
-        var problems = new List<string>();
+        var problems = new List<string>(ProviderKeySource.Blocks(config).SelectMany(b => ProviderKeySource.Problems(b.Section, b.ApiKey, b.Source)));
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < config.Providers.Count; i++)
         {
@@ -62,6 +64,7 @@ internal static class ProviderBlocks
                 continue;
             }
 
+            problems.AddRange(ProviderKeySource.Problems($"providers[{i}]", entry.ApiKey, entry.ApiKeySource));
             var id = entry.Id!.Trim();
             if (Find(id) is not null || id.Equals("lmsupply", StringComparison.OrdinalIgnoreCase) || id.Equals("local", StringComparison.OrdinalIgnoreCase))
             {

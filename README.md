@@ -358,6 +358,29 @@ compatible endpoint — use `openaiCompatible`. When several providers are confi
 in this order: `gpustack`, `openaiCompatible`, `openai`, `anthropic`, `google`, `xai`, `ollama`, `lmstudio` (then
 `lmsupply`); a provider block in `~/.ironhive/config.yaml` counts as configured, so pass `--provider` to choose another.
 
+#### Keys that rotate: `apiKeySource`
+
+A key that expires and is refreshed by something else (a Kubernetes projected token, a sidecar, a secret agent) is named by
+where it is instead of written out. The `openai`, `anthropic`, `googleai`, `xai`, `openaiCompatible` and `gpuStack` blocks
+and every `providers:` entry take `apiKeySource` in place of `apiKey`:
+
+```yaml
+openaiCompatible:
+  endpoint: https://gateway.example.com/v1
+  model: llama-3.3
+  apiKeySource: file:/var/run/secrets/tokens/gateway   # or env:GATEWAY_TOKEN
+```
+
+The file or variable holds the key alone (the wire writes its own header). It is read when the provider's client is created -
+at start-up for the named blocks - and again on every request, the model list included, so a rotated key goes out on the next
+one. Nothing is sent without it: a missing or empty value fails the start, or that request, naming the setting; there is no
+fallback to an older key or to no key. Setting both `apiKey` and `apiKeySource`, or a text that is not `env:NAME` /
+`file:PATH`, stops the start-up (`ironhive doctor` reports it), and so does a `keyHeader` the `Anthropic` or `GoogleAI` wire
+writes only once, when that entry's client is created. With a source, the block's key variable (`OPENAI_API_KEY`, ...) does
+not replace it, and the variable an `env:` source names is removed from the shell tool's commands like the other provider keys
+(`shell.environment.passthrough` keeps it). A working folder's `.ironhive/config.yaml` can name a source like any other
+setting; `--no-workspace-config` reads none of that file.
+
 #### Any number of providers: the `providers:` list
 
 Besides the named blocks, `config.yaml` takes a **list** of providers declared as data - any number, each named by its `id`
@@ -368,7 +391,7 @@ providers:
   - id: corp-gateway
     wire: OpenAIChatCompletions        # OpenAIChatCompletions | OpenAIResponses | Anthropic | GoogleAI
     baseUrl: https://gateway.example.com/v1   # the endpoint as documented, version segment included
-    apiKey: "..."                       # omit for a server that takes none
+    apiKey: "..."                       # or apiKeySource (above); omit both for a server that takes none
     keyHeader: api-key                  # optional: the header that carries the key (default: the wire's own)
     model: llama-3.3
     models:                             # optional: models reached another way
@@ -459,7 +482,7 @@ Every provider block the CLI wires (`gpuStack`, `openai`, `anthropic`, `googleai
 | `xai` | |
 | `ollama` | `enabled`, `endpoint` (default `http://localhost:11434`, with or without `/v1`), `model`; `carryToolImages`, `instructionsPlacement` — see `lmstudio`. Served through Ollama's OpenAI-compatible `/v1` surface; no key |
 | `lmstudio` | lowercase (acronym); `carryToolImages` (default off) — an image a tool returns (an MCP tool drawing a chart) is sent to the model in a user message after the tool results. These endpoints speak Chat Completions, whose tool messages hold text only, so without it the image is replaced by a note; turn it on for a vision model (llama-server with `--mmproj`, LM Studio, vLLM); `instructionsPlacement` (default `systemAppend`) — where a turn's own instructions go: `systemAppend` (end of the agent's prompt), `leadingUserTurn` (head of the turn's last user message — every chat template accepts it, and the prompt, tools and earlier turns stay in the server's prefix cache when only the instructions change) or `separateSystemMessage` (a second system message — Qwen 2.5/3 and Llama 3.x place it after the tools; Gemma 3, the DeepSeek-R1 distills and gpt-oss reject or drop it) |
-| `openaiCompatible` | `endpoint` (with the version path, e.g. `http://gateway:8000/v1`), `model`, `apiKey` (optional — leave it unset when the server needs none or a proxy adds it); `carryToolImages`, `instructionsPlacement` — see `lmstudio` |
+| `openaiCompatible` | `endpoint` (with the version path, e.g. `http://gateway:8000/v1`), `model`, `apiKey` or `apiKeySource` (optional — leave both unset when the server needs none or a proxy adds it); `carryToolImages`, `instructionsPlacement` — see `lmstudio` |
 | `lmsupply` | lowercase (acronym) |
 | `permissions` | |
 | `compaction` | |
@@ -476,7 +499,7 @@ Every provider block the CLI wires (`gpuStack`, `openai`, `anthropic`, `googleai
 | `toolRetrieval` | `enabled` (default off), `maxTools` (default 10), `minRelevanceScore` (default 0.3), `minScoredSlots`, `alwaysInclude`, `stickyToolLimit` (0 = off; above 0 sends the tools a conversation already sent again unchanged until a request needs one they lack — keeps a prefix-cached server's prompt cache), `stickyChangeScore` (default 0.7 — the score a scored tool the held set lacks must reach to change it; pins, exact names and aliases always do) — when on, each request sends the model only the tools most relevant to the user's request (aliases and companion tools a tool declares count) instead of every built-in and MCP tool; CLI / `run --server` loops only |
 | `delegation` | `agentsDirectory` (default `agents`, relative to the working directory), `agents` (list of `name` · `provider` · `model` · `description` · `maxToolTurns`; empty = off), `maxDepth` (default 2), `maxConcurrent` (default 3) — each listed Ironbees agent (`agents/<name>/agent.yaml` + `system-prompt.md`) becomes a tool the working model can hand a task to. The `agent.yaml` needs a `model:` section (Ironbees refuses to load one without it); leave `deployment` out to run on the session's model. A delegated run calls its tools through the session's own approval path (permission rules, planning mode, the approval prompt) and spends the session budget; delegation tools are left out in planning mode; CLI / `run --server` loops only |
 | `skills` | `roots`, `enabled`, `exclude`, `maxMetadataCharacters` (default 12,000), `acceptUnknownFields` — off until `roots` names a directory (see **Skills**) |
-| `shell` | `environment.remove`, `environment.passthrough` — the commands the model runs through the shell tool (`ExecuteCommand`) do not see the provider API keys the host reads (`GPUSTACK_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GOOGLEAI_API_KEY`, `GOOGLE_API_KEY`, `XAI_API_KEY`, `OPENAI_COMPATIBLE_API_KEY` — `ConfigurationManager.ProviderCredentialVariables`); `remove` hides more variables, `passthrough` keeps a listed one. Everything else (`PATH`, `HOME`, your own variables) is inherited. Hiding a variable does not confine the command — it can still read any file the host can |
+| `shell` | `environment.remove`, `environment.passthrough` — the commands the model runs through the shell tool (`ExecuteCommand`) do not see the provider API keys the host reads (`GPUSTACK_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GOOGLEAI_API_KEY`, `GOOGLE_API_KEY`, `XAI_API_KEY`, `OPENAI_COMPATIBLE_API_KEY` — `ConfigurationManager.ProviderCredentialVariables` — and the variables the providers' `env:` key sources name); `remove` hides more variables, `passthrough` keeps a listed one. Everything else (`PATH`, `HOME`, your own variables) is inherited. Hiding a variable does not confine the command — it can still read any file the host can |
 
 ### What the CLI contacts
 

@@ -117,7 +117,7 @@ public class DoctorCommand : AsyncCommand<DoctorCommand.Settings>
         foreach (var problem in providerProblems)
         {
             hasErrors = true;
-            PrintCheck(false, $"providers: {problem}");
+            PrintCheck(false, $"config: {problem}");
         }
 
         var providers = ProviderBlocks.All

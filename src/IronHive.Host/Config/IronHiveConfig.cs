@@ -168,6 +168,19 @@ public class IronHiveConfig
     /// API keys the host reads (<see cref="ConfigurationManager.ProviderCredentialVariables"/>) are removed.
     /// </summary>
     public ShellHostConfig Shell { get; set; } = new();
+
+    /// <summary>
+    /// <see cref="Shell"/> as the tools get it: the variables the providers' <c>apiKeySource</c> reads are removed too. Use
+    /// this, not <see cref="Shell"/>, for the shell tool of a loaded configuration.
+    /// </summary>
+    public ShellHostConfig ShellForTools() => new()
+    {
+        Environment = new()
+        {
+            Remove = [.. Shell.Environment.Remove, .. ProviderKeySource.EnvironmentVariables(this)],
+            Passthrough = [.. Shell.Environment.Passthrough],
+        },
+    };
 }
 
 /// <summary>
@@ -413,6 +426,13 @@ public class GpuStackConfig
     public string? ApiKey { get; set; }
 
     /// <summary>
+    /// Where the key is read from on every request, for a key that rotates: <c>env:NAME</c> or <c>file:PATH</c> (the variable
+    /// or file holds the key alone). Set this or <see cref="ApiKey"/>, not both; with a source the provider's key environment
+    /// variable does not set <see cref="ApiKey"/>. No value fails the request - nothing is sent.
+    /// </summary>
+    public string? ApiKeySource { get; set; }
+
+    /// <summary>
     /// Model name for chat/completion.
     /// </summary>
     public string? Model { get; set; }
@@ -447,7 +467,7 @@ public class GpuStackConfig
     /// </summary>
     public bool IsConfigured =>
         !string.IsNullOrEmpty(Endpoint) &&
-        !string.IsNullOrEmpty(ApiKey) &&
+        ProviderKeySource.HasKey(ApiKey, ApiKeySource) &&
         !string.IsNullOrEmpty(Model);
 }
 
@@ -609,6 +629,13 @@ public class OpenAIConfig
     public string? ApiKey { get; set; }
 
     /// <summary>
+    /// Where the key is read from on every request, for a key that rotates: <c>env:NAME</c> or <c>file:PATH</c> (the variable
+    /// or file holds the key alone). Set this or <see cref="ApiKey"/>, not both; with a source the provider's key environment
+    /// variable does not set <see cref="ApiKey"/>. No value fails the request - nothing is sent.
+    /// </summary>
+    public string? ApiKeySource { get; set; }
+
+    /// <summary>
     /// Model name (e.g., "gpt-4o", "gpt-4o-mini").
     /// </summary>
     public string? Model { get; set; }
@@ -630,7 +657,7 @@ public class OpenAIConfig
     /// Gets whether OpenAI is configured.
     /// </summary>
     public bool IsConfigured =>
-        !string.IsNullOrEmpty(ApiKey) &&
+        ProviderKeySource.HasKey(ApiKey, ApiKeySource) &&
         !string.IsNullOrEmpty(Model);
 }
 
@@ -643,6 +670,13 @@ public class AnthropicConfig
     /// API key for authentication.
     /// </summary>
     public string? ApiKey { get; set; }
+
+    /// <summary>
+    /// Where the key is read from on every request, for a key that rotates: <c>env:NAME</c> or <c>file:PATH</c> (the variable
+    /// or file holds the key alone). Set this or <see cref="ApiKey"/>, not both; with a source the provider's key environment
+    /// variable does not set <see cref="ApiKey"/>. No value fails the request - nothing is sent.
+    /// </summary>
+    public string? ApiKeySource { get; set; }
 
     /// <summary>
     /// Model name (e.g., "claude-sonnet-4-20250514", "claude-3-5-haiku-20241022").
@@ -661,7 +695,7 @@ public class AnthropicConfig
     /// Gets whether Anthropic is configured.
     /// </summary>
     public bool IsConfigured =>
-        !string.IsNullOrEmpty(ApiKey) &&
+        ProviderKeySource.HasKey(ApiKey, ApiKeySource) &&
         !string.IsNullOrEmpty(Model);
 }
 
@@ -674,6 +708,13 @@ public class GoogleAIConfig
     /// API key for authentication.
     /// </summary>
     public string? ApiKey { get; set; }
+
+    /// <summary>
+    /// Where the key is read from on every request, for a key that rotates: <c>env:NAME</c> or <c>file:PATH</c> (the variable
+    /// or file holds the key alone). Set this or <see cref="ApiKey"/>, not both; with a source the provider's key environment
+    /// variable does not set <see cref="ApiKey"/>. No value fails the request - nothing is sent.
+    /// </summary>
+    public string? ApiKeySource { get; set; }
 
     /// <summary>
     /// Model name (e.g., "gemini-2.0-flash", "gemini-1.5-pro").
@@ -692,7 +733,7 @@ public class GoogleAIConfig
     /// Gets whether Google AI is configured.
     /// </summary>
     public bool IsConfigured =>
-        !string.IsNullOrEmpty(ApiKey) &&
+        ProviderKeySource.HasKey(ApiKey, ApiKeySource) &&
         !string.IsNullOrEmpty(Model);
 }
 
@@ -714,6 +755,13 @@ public class XaiConfig
     public string? ApiKey { get; set; }
 
     /// <summary>
+    /// Where the key is read from on every request, for a key that rotates: <c>env:NAME</c> or <c>file:PATH</c> (the variable
+    /// or file holds the key alone). Set this or <see cref="ApiKey"/>, not both; with a source the provider's key environment
+    /// variable does not set <see cref="ApiKey"/>. No value fails the request - nothing is sent.
+    /// </summary>
+    public string? ApiKeySource { get; set; }
+
+    /// <summary>
     /// Model name (e.g., "grok-3", "grok-3-mini").
     /// </summary>
     public string? Model { get; set; }
@@ -731,7 +779,7 @@ public class XaiConfig
     /// </summary>
     public bool IsConfigured =>
         !string.IsNullOrEmpty(Endpoint) &&
-        !string.IsNullOrEmpty(ApiKey) &&
+        ProviderKeySource.HasKey(ApiKey, ApiKeySource) &&
         !string.IsNullOrEmpty(Model);
 }
 
@@ -854,6 +902,13 @@ public class OpenAICompatibleHostConfig
     /// proxy in front of the server adds the credential.
     /// </summary>
     public string? ApiKey { get; set; }
+
+    /// <summary>
+    /// Where the key is read from on every request, for a key that rotates: <c>env:NAME</c> or <c>file:PATH</c> (the variable
+    /// or file holds the key alone). Set this or <see cref="ApiKey"/>, not both; with a source the provider's key environment
+    /// variable does not set <see cref="ApiKey"/>. No value fails the request - nothing is sent.
+    /// </summary>
+    public string? ApiKeySource { get; set; }
 
     /// <summary>Model name the server serves.</summary>
     public string? Model { get; set; }

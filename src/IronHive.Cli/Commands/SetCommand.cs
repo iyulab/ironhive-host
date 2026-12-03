@@ -83,14 +83,14 @@ public class SetCommand : Command<SetCommand.Settings>
 
         var keys = new Dictionary<string, string[]>
         {
-            ["openai"] = ["apiKey", "model", "endpoint", "streamIdleTimeoutSeconds"],
-            ["anthropic"] = ["apiKey", "model", "streamIdleTimeoutSeconds"],
-            ["googleai"] = ["apiKey", "model", "streamIdleTimeoutSeconds"],
-            ["xai"] = ["apiKey", "model", "endpoint", "streamIdleTimeoutSeconds"],
-            ["gpuStack"] = ["endpoint", "apiKey", "model", "carryToolImages", "instructionsPlacement", "streamIdleTimeoutSeconds"],
+            ["openai"] = ["apiKey", "apiKeySource", "model", "endpoint", "streamIdleTimeoutSeconds"],
+            ["anthropic"] = ["apiKey", "apiKeySource", "model", "streamIdleTimeoutSeconds"],
+            ["googleai"] = ["apiKey", "apiKeySource", "model", "streamIdleTimeoutSeconds"],
+            ["xai"] = ["apiKey", "apiKeySource", "model", "endpoint", "streamIdleTimeoutSeconds"],
+            ["gpuStack"] = ["endpoint", "apiKey", "apiKeySource", "model", "carryToolImages", "instructionsPlacement", "streamIdleTimeoutSeconds"],
             ["ollama"] = ["enabled", "endpoint", "model", "carryToolImages", "instructionsPlacement", "streamIdleTimeoutSeconds"],
             ["lmstudio"] = ["enabled", "endpoint", "model", "carryToolImages", "instructionsPlacement", "streamIdleTimeoutSeconds"],
-            ["openaiCompatible"] = ["endpoint", "apiKey", "model", "carryToolImages", "instructionsPlacement", "streamIdleTimeoutSeconds"],
+            ["openaiCompatible"] = ["endpoint", "apiKey", "apiKeySource", "model", "carryToolImages", "instructionsPlacement", "streamIdleTimeoutSeconds"],
             ["lmsupply"] = ["enabled", "generatorModel", "maxContextLength"]
         };
 

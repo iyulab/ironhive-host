@@ -13,6 +13,7 @@ public sealed class DeclaredChatClientProvider : IChatClientProvider
 {
     private readonly ProviderDeclaration _declaration;
     private readonly string _defaultModel;
+    private readonly Func<string?>? _keySource;
     private readonly ConcurrentDictionary<string, IChatClient> _clients = new(StringComparer.Ordinal);
 
     /// <param name="declaration">The declaration.</param>
@@ -21,6 +22,13 @@ public sealed class DeclaredChatClientProvider : IChatClientProvider
     {
         _declaration = declaration ?? throw new ArgumentNullException(nameof(declaration));
         _defaultModel = !string.IsNullOrWhiteSpace(defaultModel) ? defaultModel : throw new ArgumentException("The default model is blank.", nameof(defaultModel));
+    }
+
+    // For an entry with a key source (DeclaredProviderConfig.CreateProvider): asked for the key on every request.
+    internal DeclaredChatClientProvider(ProviderDeclaration declaration, string defaultModel, Func<string?> keySource)
+        : this(declaration, defaultModel)
+    {
+        _keySource = keySource ?? throw new ArgumentNullException(nameof(keySource));
     }
 
     /// <inheritdoc />
@@ -33,7 +41,9 @@ public sealed class DeclaredChatClientProvider : IChatClientProvider
     public Task<IChatClient> GetChatClientAsync(string? modelOverride = null, CancellationToken cancellationToken = default)
     {
         var model = string.IsNullOrWhiteSpace(modelOverride) ? _defaultModel : modelOverride;
-        return Task.FromResult(_clients.GetOrAdd(model, m => ProviderClientFactory.Create(_declaration, m)));
+        return Task.FromResult(_clients.GetOrAdd(model, m => _keySource is null
+            ? ProviderClientFactory.Create(_declaration, m)
+            : ProviderClientFactory.Create(_declaration, m, _keySource)));
     }
 
     /// <inheritdoc />

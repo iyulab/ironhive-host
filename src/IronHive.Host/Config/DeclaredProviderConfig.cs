@@ -1,3 +1,4 @@
+using IronHive.Host.Providers;
 using IronHive.Providers.Declarations;
 
 namespace IronHive.Host.Config;
@@ -21,6 +22,12 @@ public class DeclaredProviderConfig
     /// <summary>The API key; unset for a server that takes none.</summary>
     public string? ApiKey { get; set; }
 
+    /// <summary>
+    /// Where the key is read from on every request, for a key that rotates: <c>env:NAME</c> or <c>file:PATH</c> (the variable
+    /// or file holds the key alone). Set this or <see cref="ApiKey"/>, not both. No value fails the request - nothing is sent.
+    /// </summary>
+    public string? ApiKeySource { get; set; }
+
     /// <summary>The header that carries the key, when it is not the wire's own.</summary>
     public string? KeyHeader { get; set; }
 
@@ -43,15 +50,34 @@ public class DeclaredProviderConfig
         !string.IsNullOrWhiteSpace(Model);
 
     /// <summary>The library declaration this entry stands for.</summary>
-    public ProviderDeclaration ToDeclaration() => new()
+    /// <exception cref="InvalidOperationException">The entry takes its key from <see cref="ApiKeySource"/>, which a
+    /// declaration cannot carry: build it with <see cref="CreateProvider"/>.</exception>
+    public ProviderDeclaration ToDeclaration() => string.IsNullOrWhiteSpace(ApiKeySource)
+        ? DeclaredProviderBuilder.Declaration(this)
+        : throw new InvalidOperationException(
+            $"The providers entry '{Id}' takes its key from apiKeySource, which a declaration cannot carry; use CreateProvider().");
+
+    /// <summary>The chat client provider of a complete entry, its key read from <see cref="ApiKeySource"/> when it names one.</summary>
+    public DeclaredChatClientProvider CreateProvider() => DeclaredProviderBuilder.Provider(this);
+}
+
+/// <summary>Builds what a <see cref="DeclaredProviderConfig"/> entry stands for.</summary>
+internal static class DeclaredProviderBuilder
+{
+    public static ProviderDeclaration Declaration(DeclaredProviderConfig entry) => new()
     {
-        Id = Id ?? string.Empty,
-        Wire = Wire,
-        BaseUrl = BaseUrl ?? string.Empty,
-        ApiKey = ApiKey,
-        KeyHeader = KeyHeader,
-        KeyScheme = KeyScheme,
-        Headers = Headers,
-        Models = Models,
+        Id = entry.Id ?? string.Empty,
+        Wire = entry.Wire,
+        BaseUrl = entry.BaseUrl ?? string.Empty,
+        ApiKey = entry.ApiKey,
+        KeyHeader = entry.KeyHeader,
+        KeyScheme = entry.KeyScheme,
+        Headers = entry.Headers,
+        Models = entry.Models,
     };
+
+    public static DeclaredChatClientProvider Provider(DeclaredProviderConfig entry) =>
+        ProviderKeySource.Resolver(entry.Id?.Trim() ?? "providers", entry.ApiKeySource) is { } keySource
+            ? new DeclaredChatClientProvider(Declaration(entry), entry.Model!, keySource)
+            : new DeclaredChatClientProvider(Declaration(entry), entry.Model!);
 }

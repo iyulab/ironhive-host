@@ -397,6 +397,7 @@ public class ConfigurationManager
         "OPENAI_COMPATIBLE_API_KEY",
     ];
 
+    // A key variable does not replace a block's apiKeySource: the source is that block's key.
     private static void ApplyEnvironmentVariables(IronHiveConfig config)
     {
         // GpuStack from environment
@@ -407,7 +408,7 @@ public class ConfigurationManager
         }
 
         var gpuStackApiKey = Environment.GetEnvironmentVariable("GPUSTACK_API_KEY");
-        if (!string.IsNullOrEmpty(gpuStackApiKey))
+        if (!string.IsNullOrEmpty(gpuStackApiKey) && string.IsNullOrWhiteSpace(config.GpuStack.ApiKeySource))
         {
             config.GpuStack.ApiKey = gpuStackApiKey;
         }
@@ -434,7 +435,7 @@ public class ConfigurationManager
 
         // OpenAI from environment
         var openAiApiKey = Environment.GetEnvironmentVariable("OPENAI_API_KEY");
-        if (!string.IsNullOrEmpty(openAiApiKey))
+        if (!string.IsNullOrEmpty(openAiApiKey) && string.IsNullOrWhiteSpace(config.OpenAI.ApiKeySource))
         {
             config.OpenAI.ApiKey = openAiApiKey;
         }
@@ -453,7 +454,7 @@ public class ConfigurationManager
 
         // Anthropic from environment
         var anthropicApiKey = Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY");
-        if (!string.IsNullOrEmpty(anthropicApiKey))
+        if (!string.IsNullOrEmpty(anthropicApiKey) && string.IsNullOrWhiteSpace(config.Anthropic.ApiKeySource))
         {
             config.Anthropic.ApiKey = anthropicApiKey;
         }
@@ -466,7 +467,7 @@ public class ConfigurationManager
 
         // GoogleAI from environment (GOOGLE_API_KEY accepted as an alias for GOOGLEAI_API_KEY)
         var googleAiApiKey = ProjectEnvFile.ReadEither("GOOGLEAI_API_KEY", "GOOGLE_API_KEY");
-        if (!string.IsNullOrEmpty(googleAiApiKey))
+        if (!string.IsNullOrEmpty(googleAiApiKey) && string.IsNullOrWhiteSpace(config.GoogleAI.ApiKeySource))
         {
             config.GoogleAI.ApiKey = googleAiApiKey;
         }
@@ -479,7 +480,7 @@ public class ConfigurationManager
 
         // Xai from environment
         var xaiApiKey = Environment.GetEnvironmentVariable("XAI_API_KEY");
-        if (!string.IsNullOrEmpty(xaiApiKey))
+        if (!string.IsNullOrEmpty(xaiApiKey) && string.IsNullOrWhiteSpace(config.Xai.ApiKeySource))
         {
             config.Xai.ApiKey = xaiApiKey;
         }
@@ -542,7 +543,7 @@ public class ConfigurationManager
         }
 
         var compatibleApiKey = Environment.GetEnvironmentVariable("OPENAI_COMPATIBLE_API_KEY");
-        if (!string.IsNullOrEmpty(compatibleApiKey))
+        if (!string.IsNullOrEmpty(compatibleApiKey) && string.IsNullOrWhiteSpace(config.OpenAICompatible.ApiKeySource))
         {
             config.OpenAICompatible.ApiKey = compatibleApiKey;
         }

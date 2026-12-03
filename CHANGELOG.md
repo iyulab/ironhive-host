@@ -5,6 +5,11 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to 0.x pre-1.0 versioning (breaking changes are expected).
 
+## Unreleased
+
+### Added
+- **A provider's key can be read from an environment variable or a file on every request: `apiKeySource: env:NAME` / `file:PATH`.** On the `openai`, `anthropic`, `googleai`, `xai`, `openaiCompatible` and `gpuStack` blocks and on `providers:` entries, in place of `apiKey` - for a credential that expires and is refreshed elsewhere, such as a projected service-account token. A rotated value goes out on the next request without a restart; a missing or empty one fails the start or the request and nothing is sent. Setting both stops the start-up. With a source, the block's key variable does not replace it, and the variable an `env:` source names is hidden from the shell tool's commands. Code that builds a `providers:` entry itself uses `DeclaredProviderConfig.CreateProvider()` (a bare `ToDeclaration()` refuses an entry with a source) and `IronHiveConfig.ShellForTools()` for the shell tool; `ProviderKeySource.Resolver` reads a block's source. Without `apiKeySource` nothing changes, except that the configuration problems `doctor` and the start-up report are now prefixed `config` rather than `providers`.
+
 ## 0.86.0 — 2026-12-04
 
 ### Added
