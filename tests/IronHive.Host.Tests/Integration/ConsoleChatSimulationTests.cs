@@ -25,6 +25,8 @@ public class ConsoleChatSimulationTests : IDisposable
         _mockClient = new MockChatClient();
         var services = new ServiceCollection();
         services.AddIronHive(_mockClient, "You are a helpful assistant.");
+        // The registered manager writes under the user's profile; a test run keeps its sessions in its own folder.
+        services.AddSingleton<ISessionManager>(new SessionManager(_testDir));
 
         _serviceProvider = services.BuildServiceProvider();
     }
