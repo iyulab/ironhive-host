@@ -67,16 +67,24 @@ public sealed partial class HitlBridge
 
     /// <summary>
     /// Follows the plugin manager's released calls (<see cref="IMcpPluginManager.CallAwaitingInput"/>): each is tied to the
-    /// question the client was asked, logged (<see cref="AwaitingLog"/>) and kept until its answer or expiry. Call it once per
-    /// manager, before the plugins connect; dispose the handle to stop.
+    /// question the client was asked, logged (<see cref="AwaitingLog"/>) and kept until its answer or expiry. A server that
+    /// reports the question answered (<see cref="IMcpPluginManager.ElicitationCompleted"/>) answers it as a client's
+    /// <c>accept</c> would: the call is sent again by the same turn, and the server judges. Call it once per manager, before the
+    /// plugins connect; dispose the handle to stop.
     /// </summary>
     /// <param name="manager">The plugin manager whose calls may be released.</param>
     public IDisposable Observe(IMcpPluginManager manager)
     {
         ArgumentNullException.ThrowIfNull(manager);
         void Handler(object? sender, McpAwaitingInputEventArgs args) => OnCallAwaiting(args.Awaiting);
+        void Completed(object? sender, McpElicitationCompletedEventArgs args) => OnElicitationCompleted(args.PluginName, args.ElicitationId);
         manager.CallAwaitingInput += Handler;
-        return new Unsubscriber(() => manager.CallAwaitingInput -= Handler);
+        manager.ElicitationCompleted += Completed;
+        return new Unsubscriber(() =>
+        {
+            manager.CallAwaitingInput -= Handler;
+            manager.ElicitationCompleted -= Completed;
+        });
     }
 
     /// <summary>True while a released call with this model call id waits for its question to be answered.</summary>
@@ -238,6 +246,37 @@ public sealed partial class HitlBridge
         if (early is not null)
         {
             CompleteAwaitingInput(slot, early.Action, early.Content, expired: false);
+        }
+    }
+
+    // The server says a question was answered where no client was told (another device, a channel): the released call waiting on
+    // it is answered the way the client's accept would answer it - the same path, so the turn that sends the call again asks the
+    // permission rules once more and the question's expiry and a restart behave as for an elicitation_response. What the
+    // notification names is read as the server's id for a URL-mode step; a notification no released call (nor a call about to be
+    // reported released) waits on is ignored, and a client's answer that comes as well finds the question already taken.
+    private void OnElicitationCompleted(string pluginName, string elicitationId)
+    {
+        bool Names(string plugin, ElicitRequestParams? asked) =>
+            asked is not null
+            && !IsFormRequest(asked)
+            && string.Equals(plugin, pluginName, StringComparison.Ordinal)
+            && string.Equals(asked.ElicitationId, elicitationId, StringComparison.Ordinal);
+
+        List<string> ids;
+        lock (_handover)
+        {
+            ids = _awaitingInput.Values
+                .Where(slot => Names(slot.Wait.Entry.PluginName, slot.Wait.ShownRequest))
+                .Select(slot => slot.Wait.RequestId)
+                // A call just released that the manager has not reported yet: its answer is kept for the registration
+                .Concat(_sentElicitations.Values.Where(sent => Names(sent.Plugin, sent.Request)).Select(sent => sent.Id))
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+        }
+
+        foreach (var id in ids)
+        {
+            ResolveAwaitingInput(id, new ElicitationResponseRequest(ElicitationActions.Accept, id), out _);
         }
     }
 
