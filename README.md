@@ -371,6 +371,7 @@ openaiCompatible:
   apiKeySource: file:/var/run/secrets/tokens/gateway   # or env:GATEWAY_TOKEN
 ```
 
+An application that builds `IronHive.Host` configuration itself gets the same per-request resolver from `ProviderKeySource.Resolver(setting, "env:NAME" or "file:PATH")`.
 The file or variable holds the key alone (the wire writes its own header). It is read when the provider's client is created
 and again on every request, the model list included, so a rotated key goes out on the next one. Nothing is sent without it: a
 missing or empty value fails what needs that provider, naming the setting; there is no fallback to an older key, to no key or
