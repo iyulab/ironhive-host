@@ -44,14 +44,45 @@ public static class DeferredApprovalTurn
         ArgumentNullException.ThrowIfNull(tools);
 
         var wait = outcome.Wait;
+        var approved = outcome.Answer.Approved && !outcome.Expired;
+        if (approved && cancellationToken.IsCancellationRequested)
+        {
+            // Nothing ran, so the answer is not used up: the request waits again, here and on record
+            bridge.ReopenDeferred(wait);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+
         if (bridge.WaitLog is { } log)
         {
             await log.SettledAsync(wait.RequestId, CancellationToken.None);
         }
 
-        var (_, output, isError, awaitingInput, refusal) =
-            await ApprovedCall.RunAsync(wait, outcome.Answer, bridge, tools, pipeline, cancellationToken);
-        yield return new AgentResponseChunk
+        string output;
+        bool isError;
+        var awaitingInput = false;
+        var cancelled = false;
+        ToolCallRefusalKind? refusal = null;
+        try
+        {
+            (_, output, isError, awaitingInput, refusal) =
+                await ApprovedCall.RunAsync(wait, outcome.Answer, bridge, tools, pipeline, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            cancelled = true;
+            isError = true;
+            output = approved
+                ? "The turn was cancelled while the call ran; it is not confirmed what it did."
+                : "The turn was cancelled; the call did not run.";
+        }
+
+        var status = awaitingInput ? CallOutcomeCodes.AwaitingInput
+            : outcome.Expired || (cancelled && !approved) ? CallOutcomeCodes.NotRun
+            : cancelled ? CallOutcomeCodes.Unconfirmed
+            : refusal is { } kind ? CallOutcomes.Of(kind)
+            : isError ? CallOutcomeCodes.Failed
+            : CallOutcomeCodes.Finished;
+        var result = new AgentResponseChunk
         {
             ToolResult = new ToolCallResult
             {
@@ -64,20 +95,11 @@ public static class DeferredApprovalTurn
             }
         };
 
-        var status = awaitingInput ? CallOutcomeCodes.AwaitingInput
-            : outcome.Expired ? CallOutcomeCodes.NotRun
-            : refusal is { } kind ? CallOutcomes.Of(kind)
-            : isError ? CallOutcomeCodes.Failed
-            : CallOutcomeCodes.Finished;
         var note = Note(wait, outcome.Expired, status, refusal, output);
-        var turn = loop.RunStreamingAsync(note, cancellationToken);
-        if (recorder is not null)
-        {
-            turn = recorder.RecordOutcomeAsync(
-                note, new CallOutcome { CallId = wait.ToolUseId, Tool = wait.Tool, Status = status }, turn, cancellationToken);
-        }
-
-        await foreach (var chunk in turn.WithCancellation(cancellationToken))
+        var told = CallOutcomes.TellAsync(
+            loop, recorder, result, note, new CallOutcome { CallId = wait.ToolUseId, Tool = wait.Tool, Status = status },
+            cancelled, cancellationToken);
+        await foreach (var chunk in told)
         {
             yield return chunk;
         }

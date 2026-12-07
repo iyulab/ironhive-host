@@ -112,20 +112,6 @@ public sealed class SessionTurnRecorder : IApprovalWaitLog, IAwaitingInputLog
     internal Task WriteOutcomeNoteAsync(string note, CallOutcome outcome) =>
         _sessions.SaveCallOutcomeAsync(Session, note, outcome, CancellationToken.None);
 
-    // RecordAsync for a turn the engine's own note opens (a deferred approval's outcome): the note is stored as one
-    internal async IAsyncEnumerable<AgentResponseChunk> RecordOutcomeAsync(
-        string note,
-        CallOutcome outcome,
-        IAsyncEnumerable<AgentResponseChunk> chunks,
-        [EnumeratorCancellation] CancellationToken cancellationToken = default)
-    {
-        await _sessions.SaveCallOutcomeAsync(Session, note, outcome, cancellationToken);
-        await foreach (var chunk in RecordTurnAsync(chunks, cancellationToken))
-        {
-            yield return chunk;
-        }
-    }
-
     /// <summary>
     /// The tools the client declared for the turn being recorded (<see cref="HostToolTurns"/> sets it before each turn). A call to
     /// one of them that ends the turn without an outcome is written as a tool use only; its result follows through

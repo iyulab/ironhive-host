@@ -313,6 +313,109 @@ public sealed class DeferredApprovalTests : IDisposable
         stored.OfType<UserMessageEntry>().Should().ContainSingle(e => e.Outcome != null).Which.Outcome!.Status.Should().Be("not_run");
     }
 
+    private static ApprovalWaitEntry Wait(string tool = "write_note") => new()
+    {
+        Timestamp = DateTimeOffset.UtcNow,
+        RequestId = "approval-1",
+        ToolUseId = "call-w",
+        Tool = tool,
+        Arguments = JsonSerializer.SerializeToElement(new { text = "x" }),
+    };
+
+    private static DeferredApproval Approved(ApprovalWaitEntry wait) =>
+        new(wait, new HitlResponseRequest(true, Id: wait.RequestId), Expired: false);
+
+    private async Task<UserMessageEntry?> StoredOutcomeAsync(Process p, CancellationToken ct) =>
+        (await new SessionManager(_dir).ReadTranscriptAsync(p.Recorder!.Session, ct))
+            .OfType<UserMessageEntry>().SingleOrDefault(e => e.Outcome != null);
+
+    // The wait is closed on record before the approved call runs: whatever then happens to the turn, the record and the model
+    // must not keep reading "awaiting approval" for a call that may have run
+    [Fact]
+    public async Task ACancellationDuringAnApprovedCall_IsRecordedAsUnconfirmed_AndTheModelIsTold()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var p = await StartAsync(TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(5), recorded: true, ct);
+        using var turn = new CancellationTokenSource();
+        var tools = new List<AITool>
+        {
+            AIFunctionFactory.Create(async (string text) => { await turn.CancelAsync(); turn.Token.ThrowIfCancellationRequested(); return text; }, "write_note"),
+        };
+
+        var chunks = new List<AgentResponseChunk>();
+        await foreach (var chunk in DeferredApprovalTurn.RunAsync(p.Loop, Approved(Wait()), p.Bridge, p.Recorder, tools, p.Pipeline, turn.Token))
+        {
+            chunks.Add(chunk);
+        }
+
+        var result = chunks.Should().ContainSingle().Subject.ToolResult!;
+        result.Success.Should().BeFalse();
+        result.Result.Should().Contain("not confirmed");
+        (await StoredOutcomeAsync(p, ct))!.Outcome!.Status.Should().Be("unconfirmed");
+        (await p.Loop.GetHistoryAsync(ct))[^1].Text.Should().StartWith("[Approval outcome]").And.Contain("not confirmed");
+    }
+
+    [Fact]
+    public async Task ACallerThatStopsAtTheApprovedCallsResult_StillLeavesTheOutcomeOnRecordAndInTheHistory()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var p = await StartAsync(TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(5), recorded: true, ct);
+
+        await foreach (var _ in DeferredApprovalTurn.RunAsync(p.Loop, Approved(Wait()), p.Bridge, p.Recorder, p.Tools, p.Pipeline, ct))
+        {
+            break;
+        }
+
+        (await StoredOutcomeAsync(p, ct))!.Outcome!.Status.Should().Be("finished");
+        (await p.Loop.GetHistoryAsync(ct)).Should().ContainSingle(m => m.Role == ChatRole.User && m.Text.StartsWith("[Approval outcome]", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AnApprovalWhoseTurnStartsCancelled_IsNotUsedUp_AndTheCallDoesNotRun()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var p = await StartAsync(TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(5), recorded: true, ct);
+        await new SessionManager(_dir).SaveApprovalWaitAsync(p.Recorder!.Session, Wait(), ct);
+        var answers = new List<DeferredApproval>();
+        using var attached = p.Bridge.Attach((_, _) => Task.CompletedTask, answers.Add);
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        var act = async () =>
+        {
+            await foreach (var _ in DeferredApprovalTurn.RunAsync(p.Loop, Approved(Wait()), p.Bridge, p.Recorder, p.Tools, p.Pipeline, cancelled.Token))
+            {
+            }
+        };
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        _written.Should().BeEmpty();
+        var sessions = new SessionManager(_dir);
+        (await sessions.GetPendingApprovalsAsync(p.Recorder.Session, ct)).Should().ContainSingle("the wait is still open on record");
+        p.Bridge.Resolve(new HitlResponseRequest(true, Id: "approval-1")).Should().BeTrue("and the client can answer it again in this process");
+        answers.Should().ContainSingle();
+    }
+
+    // Nothing runs for an expiry or a rejection, so a cancelled turn still closes it and says so
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnExpiryOrRejectionInATurnThatStartsCancelled_IsStillKept_AsNotRun(bool expired)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var p = await StartAsync(TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(5), recorded: true, ct);
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        var answer = new DeferredApproval(Wait(), new HitlResponseRequest(false, "no", "approval-1"), expired);
+
+        await foreach (var _ in DeferredApprovalTurn.RunAsync(p.Loop, answer, p.Bridge, p.Recorder, p.Tools, p.Pipeline, cancelled.Token))
+        {
+        }
+
+        _written.Should().BeEmpty();
+        (await StoredOutcomeAsync(p, ct))!.Outcome!.Status.Should().Be("not_run");
+    }
+
     // The rules can change between the question and its answer (a restart with new rules, an "always allow" given elsewhere):
     // a "no" - or no answer at all - still must not run the call
     [Theory]
