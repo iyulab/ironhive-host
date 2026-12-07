@@ -224,7 +224,7 @@ public sealed partial class AgentHttpRunner : IDisposable
         var inputTurn = AwaitingInputTurn;
         using var hitlAttachment = _hitl?.Attach(
             PostEventAsync,
-            deferredTurn is null ? null : answer => _turns?.Enqueue(token => HandleTurnAsync(t => deferredTurn(answer, t), token)),
+            deferredTurn is null ? null : answer => _turns?.Enqueue(token => HandleTurnAsync(t => deferredTurn(answer, t), token, deliverToolEnds: true)),
             inputTurn is null ? null : answer => _turns?.Enqueue(token => HandleTurnAsync(t => inputTurn(answer, t), token, deliverToolEnds: true)));
         await PostReadyAsync(ct);
         await ProcessInboxAsync(ct);

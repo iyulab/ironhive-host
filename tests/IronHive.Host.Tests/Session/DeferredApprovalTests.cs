@@ -604,6 +604,34 @@ public sealed class DeferredApprovalTests : IDisposable
         _written.Should().BeEmpty();
     }
 
+    // The person answered in time; the turn that was to use the answer started after the time had run out
+    [Fact]
+    public async Task AnAnsweredWaitReopenedAfterItsTimeRanOut_IsAskedAgain_NotExpired()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var p = await StartAsync(TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(5), recorded: false, ct);
+        var log = Substitute.For<IApprovalWaitLog>();
+        log.SettledAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ => Task.FromException(new IOException("disk full")));
+        p.Bridge.WaitLog = log;
+        var answers = new List<DeferredApproval>();
+        var published = new List<ServerEvent>();
+        using var attached = p.Bridge.Attach((evt, _) => { published.Add(evt); return Task.CompletedTask; }, answers.Add);
+        var late = Wait() with { Timestamp = DateTimeOffset.UtcNow - TimeSpan.FromMinutes(10) };
+
+        var run = async () =>
+        {
+            await foreach (var _ in DeferredApprovalTurn.RunAsync(p.Loop, Approved(late), p.Bridge, null, p.Tools, p.Pipeline, ct))
+            {
+            }
+        };
+
+        await run.Should().ThrowAsync<IOException>();
+        answers.Should().BeEmpty("an answered request does not turn into «no answer came»");
+        published.OfType<HitlRequestEvent>().Should().ContainSingle(e => e.Id == "approval-1");
+        p.Bridge.Resolve(new HitlResponseRequest(true, Id: "approval-1")).Should().BeTrue();
+        answers.Should().ContainSingle().Which.Expired.Should().BeFalse();
+    }
+
     [Fact]
     public async Task ADeferredWait_Expires_FromItsFirstSend_AsOneRejectionTurn()
     {

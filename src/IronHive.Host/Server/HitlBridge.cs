@@ -496,12 +496,36 @@ public sealed partial class HitlBridge : IHumanApprovalService, IMcpElicitationH
         Defer(wait, unsent: true);
     }
 
-    // A deferred request whose answer was taken but not used (the call did not run): it waits again, is sent again so the
-    // client knows to answer it, and its time still counts from when it was first sent
+    // A deferred request whose answer was taken but not used (the call did not run): it waits again and is sent again so the
+    // client knows to answer it. Its time still counts from when it was first sent; once that has run out - the answer came
+    // in time, its turn did not - it gets a whole new window, because an answered request must not end as unanswered
     internal void ReopenDeferred(ApprovalWaitEntry wait)
     {
-        Defer(wait, unsent: true);
-        _ = ReofferDeferredAsync();
+        if (Volatile.Read(ref _publish) is not { } publish)
+        {
+            Defer(wait, unsent: true);
+            return;
+        }
+
+        var deferred = new DeferredWait(wait, unsent: false);
+        _deferred[wait.RequestId] = deferred;
+
+        // Started before the send: a send that fails must not leave a wait that never runs out
+        var remaining = Timeout - (DateTimeOffset.UtcNow - wait.Timestamp);
+        deferred.StartExpiry(remaining > TimeSpan.Zero ? remaining : Timeout, () => Expire(wait.RequestId));
+        _ = ResendAsync(publish, ToEvent(wait));
+    }
+
+    private static async Task ResendAsync(Func<ServerEvent, CancellationToken, Task> publish, ServerEvent evt)
+    {
+        try
+        {
+            await publish(evt, CancellationToken.None);
+        }
+        catch (Exception)
+        {
+            // The client is gone; the wait stays on record for a restarted host
+        }
     }
 
     /// <summary>
@@ -532,9 +556,8 @@ public sealed partial class HitlBridge : IHumanApprovalService, IMcpElicitationH
                 continue;
             }
 
-            // Before the send: a send that fails (a re-send nobody awaits) must not leave a wait that never runs out
-            deferred.StartExpiry(remaining, () => Expire(deferred.Wait.RequestId));
             await publish(ToEvent(deferred.Wait), cancellationToken);
+            deferred.StartExpiry(remaining, () => Expire(deferred.Wait.RequestId));
         }
 
         await ReofferAwaitingInputAsync(publish, cancellationToken);

@@ -6,6 +6,7 @@ using AwesomeAssertions;
 using IronHive.Agent.Mode;
 using IronHive.Host.Protocol;
 using IronHive.Host.Server;
+using IronHive.Host.Session;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace IronHive.Host.Tests.Server;
@@ -166,6 +167,49 @@ public class AgentHttpRunnerTests
         runner.ResumeTurn.Should().BeNull("a second run must not offer the settled waits again");
     }
 
+    // The result of an approved call that a cancel interrupted is the client's only word on whether it ran
+    [Fact]
+    public async Task Cancel_DuringADeferredAnswersTurn_StillPostsTheCallsResult()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var host = new FakeHost(
+            Inbox("""data: {"type":"hitl_response","approved":true,"id":"approval-1"}"""),
+            new Func<Task<string>>(async () =>
+            {
+                await started.Task;
+                return (string)Inbox("""data: {"type":"cancel"}""", """data: {"type":"shutdown"}""");
+            }));
+        using var bridge = new HitlBridge(TimeSpan.FromMinutes(5), deferAfter: TimeSpan.FromMinutes(5)) { WaitLog = new MemoryWaitLog() };
+        bridge.RestoreDeferred(new ApprovalWaitEntry
+        {
+            Timestamp = DateTimeOffset.UtcNow,
+            RequestId = "approval-1",
+            ToolUseId = "call-w",
+            Tool = "write_note",
+        });
+
+        async IAsyncEnumerable<ServerEvent> Answered([EnumeratorCancellation] CancellationToken ct)
+        {
+            started.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, ct).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            yield return new ToolEndEvent("write_note", false, "not confirmed", "call-w");
+            ct.ThrowIfCancellationRequested();
+        }
+
+        using var runner = new AgentHttpRunner("http://agent-host.test", "s1", (_, _) => AsyncEnumerable.Empty<ServerEvent>(),
+            NullLogger<AgentHttpRunner>.Instance, httpHandler: host, hitlBridge: bridge)
+        {
+            DeferredAnswerTurn = (_, ct) => Answered(ct),
+            InitialReconnectDelay = TimeSpan.FromMilliseconds(1),
+            MaxReconnectDelay = TimeSpan.FromMilliseconds(5),
+        };
+
+        await runner.RunAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        host.PostedEvents.Should().ContainSingle(e => e.Contains("\"tool_end\"", StringComparison.Ordinal));
+        host.PostedEvents.Should().Contain(e => e.Contains("\"stop_reason\":\"cancelled\"", StringComparison.Ordinal));
+    }
+
     // A shutdown that arrives while (or before) a turn waits for approval: a session that keeps the wait suspends the
     // turn; without one the wait is denied at once. Either way the runner stops promptly, not at the approval timeout.
     [Theory]
@@ -322,6 +366,9 @@ public class AgentHttpRunnerTests
         {
             if (request.Method == HttpMethod.Post)
             {
+                // As a real handler: a post under a cancelled token never leaves
+                cancellationToken.ThrowIfCancellationRequested();
+
                 if (request.Content is not null)
                 {
                     PostedEvents.Enqueue(await request.Content.ReadAsStringAsync(cancellationToken));
