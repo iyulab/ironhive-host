@@ -39,6 +39,9 @@ public sealed partial class AgentLoopFactory : IHostAgentLoopFactory
     private readonly SkillsLoader? _skills;
     private readonly FileToolOptions? _fileToolOptions;
     private readonly IronHive.Agent.Tools.ShellToolOptions _shellToolOptions;
+    // The variables the plugins' header sources read. They are known only once the plugin file is read, after the shell tool
+    // exists, so the tool asks for them before each command.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _pluginCredentialVariables = new(StringComparer.Ordinal);
     private readonly IronHive.Agent.Mcp.IMcpElicitationHandler? _askUserHandler;
     private readonly Func<bool>? _askUserAvailable;
     private readonly PermissionConfig? _permissions;
@@ -113,7 +116,7 @@ public sealed partial class AgentLoopFactory : IHostAgentLoopFactory
         _askUserHandler = askUserHandler;
         _askUserAvailable = askUserAvailable;
         // The shell tool's commands do not see the provider API keys this host reads unless the config keeps them.
-        _shellToolOptions = (shell ?? new ShellHostConfig()).ToToolOptions();
+        _shellToolOptions = (shell ?? new ShellHostConfig()).ToToolOptions(() => _pluginCredentialVariables.Keys);
         _chatBehavior = chatBehavior ?? new ChatBehaviorConfig();
         _delegation = delegation;
         _plainClients = plainClients;
@@ -421,6 +424,15 @@ public sealed partial class AgentLoopFactory : IHostAgentLoopFactory
                     else
                     {
                         LogMcpPluginEntryIgnored(_logger, issue.Entry ?? "(document)", issue.Message);
+                    }
+                }
+
+                // Before the connects: a plugin that fails to connect still names a credential the host reads.
+                foreach (var source in config.Plugins.Values.SelectMany(plugin => plugin.HeaderSources?.Values ?? []))
+                {
+                    if (McpHeaderSources.EnvironmentVariableOf(source) is { } variable)
+                    {
+                        _pluginCredentialVariables.TryAdd(variable, true);
                     }
                 }
 

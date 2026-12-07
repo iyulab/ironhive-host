@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using IndexThinking.Agents;
 using IndexThinking.Extensions;
 using IronHive.Agent.Loop;
+using IronHive.Agent.Mcp;
 using IronHive.Agent.Providers;
 using IronHive.Cli.Infrastructure;
 using IronHive.Host.Config;
@@ -117,17 +118,71 @@ public sealed class ShellEnvironmentWiringTests : IDisposable
         results[0].Should().Contain("sk-provider-secret-d14");
     }
 
+    [Fact]
+    public async Task ThroughTheFactory_AShellCommand_DoesNotSeeWhatAPluginsHeaderSourcesRead()
+    {
+        var suffix = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var (token, schemed) = ("IRONHIVE_PLUGIN_TOKEN_" + suffix, "IRONHIVE_PLUGIN_BEARER_" + suffix);
+        using var env = new ScopedEnv((token, "plugin-secret-token"), (schemed, "plugin-secret-bearer"));
+
+        var results = await RunWithPluginsFile(new ShellHostConfig(), PluginsFile(token, schemed), Echo(token), Echo(schemed));
+
+        results[0].Should().NotContain("plugin-secret-token");
+        results[1].Should().NotContain("plugin-secret-bearer");
+    }
+
+    [Fact]
+    public async Task ThroughTheFactory_Passthrough_KeepsAPluginsHeaderVariable()
+    {
+        var suffix = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var (token, schemed) = ("IRONHIVE_PLUGIN_TOKEN_" + suffix, "IRONHIVE_PLUGIN_BEARER_" + suffix);
+        using var env = new ScopedEnv((token, "plugin-secret-token"), (schemed, "plugin-secret-bearer"));
+        var shell = new ShellHostConfig { Environment = new ShellEnvironmentHostConfig { Passthrough = [token] } };
+
+        var results = await RunWithPluginsFile(shell, PluginsFile(token, schemed), Echo(token), Echo(schemed));
+
+        results[0].Should().Contain("plugin-secret-token");
+        results[1].Should().NotContain("plugin-secret-bearer");
+    }
+
+    private string PluginsFile(string token, string schemed)
+    {
+        var path = Path.Combine(_root, "host-plugins.yaml");
+        File.WriteAllText(path, $"""
+            plugins:
+              remote:
+                transport: http
+                url: https://mcp.invalid/
+                headerSources:
+                  X-Api-Key: env:{token}
+                  Authorization: Bearer env:{schemed}
+            """);
+        return path;
+    }
+
     /// <summary>
     /// Builds a loop with <see cref="AgentLoopFactory"/> and runs each command through the shell tool the loop offers the
     /// model — the tool instance the CLI and <c>run --server</c> loops call — returning what each call gives back.
     /// </summary>
-    private async Task<List<string>> RunCommandsThroughFactory(ShellHostConfig shell, params string[] commands)
+    private Task<List<string>> RunCommandsThroughFactory(ShellHostConfig shell, params string[] commands) =>
+        RunWithPluginsFile(shell, pluginsFile: null, commands);
+
+    private async Task<List<string>> RunWithPluginsFile(ShellHostConfig shell, string? pluginsFile, params string[] commands)
     {
         var factory = Substitute.For<IChatClientFactory>();
         factory.CreateAsync(Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(Substitute.For<IChatClient>());
-        var loops = new AgentLoopFactory(factory, TurnManager(), shell: shell);
+        var plugins = Substitute.For<IMcpPluginManager>();
+        var loops = pluginsFile is null
+            ? new AgentLoopFactory(factory, TurnManager(), shell: shell)
+            : new AgentLoopFactory(factory, TurnManager(), mcpPluginManager: plugins, shell: shell,
+                workspace: WorkspaceConfigPolicy.SkipWorkingFolder.WithPluginsFile(pluginsFile));
 
         var created = await loops.CreateWithPipelineAsync(new AgentLoopFactoryOptions { WorkingDirectory = _root }, TestContext.Current.CancellationToken);
+        if (pluginsFile is not null)
+        {
+            await plugins.Received().ConnectAsync("remote", Arg.Any<McpPluginConfig>(), Arg.Any<CancellationToken>());
+        }
+
         var execute = created.Loop.Tools.OfType<AIFunction>().Single(t => t.Name == "ExecuteCommand");
 
         var results = new List<string>();

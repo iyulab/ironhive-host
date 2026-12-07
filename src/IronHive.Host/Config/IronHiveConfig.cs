@@ -203,14 +203,23 @@ public class ShellHostConfig
     /// The shell tool options these settings stand for: the provider API keys the host reads, plus
     /// <see cref="ShellEnvironmentHostConfig.Remove"/>, minus <see cref="ShellEnvironmentHostConfig.Passthrough"/>.
     /// </summary>
-    public IronHive.Agent.Tools.ShellToolOptions ToToolOptions()
+    /// <param name="learnedLater">
+    /// More variables to remove that the host learns after the tools are built (the ones its plugins' header sources read),
+    /// asked for before each command. <see cref="ShellEnvironmentHostConfig.Passthrough"/> keeps these too.
+    /// </param>
+    public IronHive.Agent.Tools.ShellToolOptions ToToolOptions(Func<IEnumerable<string>>? learnedLater = null)
     {
         // Environment variable names compare the way the operating system compares them.
         var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         var remove = new HashSet<string>(ConfigurationManager.ProviderCredentialVariables, comparer);
         remove.UnionWith(Environment.Remove.Where(name => !string.IsNullOrWhiteSpace(name)));
         remove.ExceptWith(Environment.Passthrough);
-        return new IronHive.Agent.Tools.ShellToolOptions { RemoveEnvironmentVariables = [.. remove] };
+        var passthrough = new HashSet<string>(Environment.Passthrough, comparer);
+        return new IronHive.Agent.Tools.ShellToolOptions
+        {
+            RemoveEnvironmentVariables = [.. remove],
+            MoreEnvironmentVariablesToRemove = learnedLater is null ? null : () => learnedLater().Where(name => !passthrough.Contains(name)),
+        };
     }
 }
 
