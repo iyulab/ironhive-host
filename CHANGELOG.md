@@ -5,7 +5,7 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to 0.x pre-1.0 versioning (breaking changes are expected).
 
-## Unreleased
+## 0.87.0 — 2026-12-07
 
 ### Fixed
 - **Breaking** - **A provider configuration problem fails what needs a provider, not every command.** A `providers:` entry that was incomplete or misnamed, and any provider the host could not build (a setting the library refuses), ended every command at start-up - `config`, `unset` and `doctor` included, so the CLI could not show or repair it. Those run now; `run` and the interactive session still fail with the reason and exit code 1 (under `run --server`, as a `start_failed` event), a session that cannot start is no longer left behind as an empty one, `doctor` lists the problem and `models` writes it to stderr and lists no model of that provider. Naming a refused provider (`--provider`) gives the same reason. An empty `providers:` key or list item, which ended every command with an unrelated error, is read as an empty list or reported as an incomplete entry. The messages read `config.yaml: ...` (`doctor`: `config: ...`) rather than `config.yaml providers: ...` (`providers: ...`).
@@ -13,6 +13,13 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
 
 ### Added
 - **A provider's key can be read from an environment variable or a file on every request: `apiKeySource: env:NAME` / `file:PATH`.** On the `openai`, `anthropic`, `googleai`, `xai`, `openaiCompatible` and `gpuStack` blocks and on `providers:` entries, in place of `apiKey` - for a credential that expires and is refreshed elsewhere, such as a projected service-account token. A rotated value goes out on the next request without a restart; a missing or empty one fails what needs the provider and nothing is sent. Setting both refuses the remote providers until it is fixed. Code that builds a `providers:` entry itself uses `DeclaredProviderConfig.CreateProvider()` (a bare `ToDeclaration()` refuses an entry with a source) and `IronHiveConfig.ShellForTools()` for the shell tool; `ProviderKeySource.Resolver` reads a block's source. With a source, the block's key variable does not replace it, and the variable an `env:` source names is hidden from the shell tool's commands.
+- **A plugin's `headerSources` entry can put one scheme word before the source: `Authorization: Bearer file:PATH`** (IronHive.Agent 0.90.0), so a file that holds a token alone needs no process that rewrites it with the scheme.
+
+### Changed
+- **Breaking** - with IronHive.Agent 0.90.0 (IronProw.Core 0.25.0), `ProviderKind.Frontier` is `ProviderKind.Cloud`. Migration: replace the old member name in code that uses it.
+
+### Dependencies
+- Re-pinned sibling package(s) `Cronex.Net` 0.7.1 -> 0.8.0, `Cronex.Net.Hosting` 0.7.1 -> 0.8.0, `IronHive.Abstractions` 0.82.0 -> 0.83.0, `IronHive.Agent` 0.89.0 -> 0.90.0, `IronHive.Agent.Ironbees` 0.89.0 -> 0.90.0, `IronHive.Core` 0.82.0 -> 0.83.0, `IronHive.DeepResearch` 0.89.0 -> 0.90.0, `IronHive.Extensions.AI` 0.82.0 -> 0.83.0, `IronHive.Providers.Anthropic` 0.82.0 -> 0.83.0, `IronHive.Providers.Declarations` 0.82.0 -> 0.83.0, `IronHive.Providers.GoogleAI` 0.82.0 -> 0.83.0, `IronHive.Providers.OpenAI` 0.82.0 -> 0.83.0, `IronHive.Providers.OpenAI.Compatible` 0.82.0 -> 0.83.0.
 
 ## 0.86.0 — 2026-12-04
 
