@@ -172,70 +172,9 @@ public static class AwaitingInputTurn
                 : isError ? CallOutcomeCodes.Failed
                 : CallOutcomeCodes.Finished,
         };
-        var told = false;
-        try
+        await foreach (var chunk in CallOutcomes.TellAsync(loop, recorder, result, note, outcome, cancelled, cancellationToken))
         {
-            // Written as soon as the outcome is known, before anything that can be cancelled or abandoned: the wait is closed
-            // on record, so without it a restarted host would read the call's placeholder - "has not run yet" - for a call that
-            // may have run
-            var unwritten = false;
-            if (recorder is not null)
-            {
-                try
-                {
-                    await recorder.WriteOutcomeNoteAsync(note, outcome);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    unwritten = true;
-                }
-            }
-
-            yield return result;
-
-            if (unwritten)
-            {
-                // Tried again now that the client has the outcome: a passing failure (the file was being read) leaves the
-                // record whole, a lasting one ends the turn with its error
-                await recorder!.WriteOutcomeNoteAsync(note, outcome);
-            }
-
-            if (cancelled || cancellationToken.IsCancellationRequested)
-            {
-                yield break;
-            }
-
-            var turn = loop.RunStreamingAsync(note, cancellationToken);
-            if (recorder is not null)
-            {
-                turn = recorder.RecordContinuationAsync(turn, cancellationToken);
-            }
-
-            await foreach (var chunk in turn.WithCancellation(cancellationToken))
-            {
-                yield return chunk;
-            }
-
-            told = true;
-        }
-        finally
-        {
-            // The turn that would tell the model did not finish (cancelled, failed, or the caller stopped reading): the note
-            // stays in the loop's history, so the model reads it with the next message instead of believing the call waits
-            if (!told)
-            {
-                await KeepInHistoryAsync(loop, note);
-            }
-        }
-    }
-
-    private static async Task KeepInHistoryAsync(IAgentLoop loop, string note)
-    {
-        var history = (await loop.GetHistoryAsync(CancellationToken.None)).ToList();
-        if (!history.Any(m => m.Role == ChatRole.User && string.Equals(m.Text, note, StringComparison.Ordinal)))
-        {
-            history.Add(new ChatMessage(ChatRole.User, note));
-            await loop.InitializeHistoryAsync(history, CancellationToken.None);
+            yield return chunk;
         }
     }
 
