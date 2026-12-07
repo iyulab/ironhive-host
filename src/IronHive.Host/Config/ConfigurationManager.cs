@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
 using YamlDotNet.Serialization;
+using YamlDotNet.Serialization.NamingConventions;
 
 namespace IronHive.Host.Config;
 
@@ -51,6 +52,11 @@ public class ConfigurationManager
     /// Loads and merges configuration from all sources.
     /// Priority: Environment > .env > Project > Global
     /// </summary>
+    /// <exception cref="ConfigFileException">A <c>config.yaml</c> that is read here cannot be used.</exception>
+    /// <exception cref="PermissionConfigException">
+    /// A permission file is not valid, or a <c>config.yaml</c> holds a permission setting that does not exist, or one outside
+    /// its <c>permissions</c> section.
+    /// </exception>
     public IronHiveConfig Load(bool forceReload = false)
     {
         if (_cachedConfig != null && !forceReload)
@@ -131,11 +137,14 @@ public class ConfigurationManager
         _cachedConfig = null;
     }
 
+    // The three methods below and ListAll read the global config.yaml as Load does, and throw as it does for a file it
+    // cannot use - so a write never replaces a file that could not be read, and never leaves one that cannot be.
+
     /// <summary>Gets a config value by dot-notation key (e.g. "openai.apiKey") from config.yaml.</summary>
     public string? GetValue(string key)
     {
         var node = ReadConfigAsJsonNode();
-        return node is null ? null : GetNestedValue(node, key);
+        return node is null ? null : GetNestedValue(node, AsRead(key));
     }
 
     /// <summary>Sets a config value by dot-notation key in config.yaml, then invalidates the cache.</summary>
@@ -195,8 +204,8 @@ public class ConfigurationManager
     /// CamelCaseNamingConvention-derived name. Comparison is ordinal/case-sensitive, so a wrong-case key (e.g. "openAI"
     /// instead of "openai") is reported even though it "looks" close — the deserializer ignores unmatched members
     /// without a word, so this list is the only place a misspelled or removed setting shows up. The keys of a dictionary
-    /// member are data, not settings, and are not checked (its values are). Malformed YAML is not reported here (it is
-    /// handled separately by <see cref="OverlayFile"/>'s own try/catch blocks).
+    /// member are data, not settings, and are not checked (its values are). Malformed YAML is not reported here
+    /// (<see cref="Load"/> refuses it).
     /// </summary>
     public static IReadOnlyList<string> FindUnknownKeys(string yaml)
     {
@@ -211,7 +220,7 @@ public class ConfigurationManager
         }
         catch
         {
-            // Malformed YAML is handled by OverlayFile's own catch blocks.
+            // Load refuses malformed YAML.
         }
 
         return unknown;
@@ -263,6 +272,16 @@ public class ConfigurationManager
             .ToDictionary(
                 p => p.GetCustomAttribute<YamlMemberAttribute>()?.Alias ?? (char.ToLowerInvariant(p.Name[0]) + p.Name[1..]),
                 StringComparer.Ordinal);
+        if (type == typeof(PermissionConfig))
+        {
+            foreach (var (underscored, camel) in PermissionNames)
+            {
+                if (properties.TryGetValue(camel, out var named))
+                {
+                    properties.TryAdd(underscored, named);
+                }
+            }
+        }
 
         foreach (var (rawKey, value) in members)
         {
@@ -300,52 +319,344 @@ public class ConfigurationManager
     }
 
     /// <summary>
-    /// Reads one config file and lays it over <paramref name="merged"/>. A file that cannot be read, is not YAML, or does
-    /// not deserialize into <see cref="IronHiveConfig"/> (a word where a number belongs) is skipped as a whole, with a
-    /// warning, so it cannot leave half its settings applied. Keys the loader does not read are reported.
+    /// Reads one config file and lays it over <paramref name="merged"/>. A file that exists and cannot be used stops the
+    /// load (<see cref="ConfigFileException"/>, <see cref="PermissionConfigException"/>): left out, it would take its
+    /// permission rules with it and the built-in ones would apply. Keys the loader does not read are reported.
     /// </summary>
     private void OverlayFile(YamlMappingNode merged, string path)
     {
+        var yaml = ReadText(path);
+        var root = Parse(yaml, path);
+
+        // Said only of a file that is used: for one that is refused, "ignored" would not be true.
+        foreach (var key in FindUnknownKeys(yaml))
+        {
+#pragma warning disable CA1848 // Use LoggerMessage delegates for performance-critical paths
+            _logger?.LogWarning("Unknown config key '{Key}' in {Path} ignored", key, path);
+#pragma warning restore CA1848
+        }
+
+        if (root is not null)
+        {
+            Overlay(merged, root, atRoot: true);
+        }
+    }
+
+    private static string ReadText(string path)
+    {
         try
         {
-            var yaml = File.ReadAllText(path);
+            return File.ReadAllText(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new ConfigFileException(path, ex.Message, ex);
+        }
+    }
 
-            foreach (var key in FindUnknownKeys(yaml))
-            {
-#pragma warning disable CA1848 // Use LoggerMessage delegates for performance-critical paths
-                _logger?.LogWarning("Unknown config key '{Key}' in {Path} ignored", key, path);
-#pragma warning restore CA1848
-            }
-
-            // Values must fit their members before the file joins the merge.
-            _ = YamlConfigSerializer.Deserialize<IronHiveConfig>(yaml);
-
+    // The text of a config file as a tree the loader can use - YAML, every value fitting its setting, the permissions
+    // section in the spelling config.yaml is read with. Null when there is nothing in it.
+    private static YamlMappingNode? Parse(string yaml, string path)
+    {
+        try
+        {
             var stream = new YamlStream();
             stream.Load(new StringReader(yaml));
-            if (stream.Documents.Count > 0 && stream.Documents[0].RootNode is YamlMappingNode root)
+            if (stream.Documents.Count > 1)
             {
-                Overlay(merged, root, atRoot: true);
+                // Only the first would be read, and which one holds the rules is not something to guess.
+                throw new ConfigFileException(path, "it holds more than one YAML document ('---')");
             }
-        }
-        catch (IOException ex)
-        {
-#pragma warning disable CA1848 // Use LoggerMessage delegates for performance-critical paths
-            _logger?.LogWarning(ex, "Failed to read config file: {Path}", path);
-#pragma warning restore CA1848
+
+            if (stream.Documents.Count == 0 || IsNothing(stream.Documents[0].RootNode))
+            {
+                return null;
+            }
+
+            if (stream.Documents[0].RootNode is not YamlMappingNode document)
+            {
+                throw new ConfigFileException(path, "it is not a set of 'name: value' settings");
+            }
+
+            var remaining = MostNodes;
+            var root = (YamlMappingNode)Plain(document, depth: 0, ref remaining, path);
+            RefuseMisplacedRules(root, yaml, path);
+            ReadPermissionsSection(root, path);
+
+            // Once as written, so an error names its line; once as the loader reads it, for the names rewritten above.
+            _ = YamlConfigSerializer.Deserialize<IronHiveConfig>(yaml);
+            _ = Read(root);
+            return root;
         }
         catch (YamlException ex)
         {
-#pragma warning disable CA1848
-            _logger?.LogWarning(ex, "Failed to parse YAML config: {Path} at line {Line}", path, ex.Start.Line);
-#pragma warning restore CA1848
-        }
-        catch (Exception ex)
-        {
-#pragma warning disable CA1848
-            _logger?.LogWarning(ex, "Unexpected error loading config: {Path}", path);
-#pragma warning restore CA1848
+            throw new ConfigFileException(path, $"line {ex.Start.Line}: {ex.InnerException?.Message ?? ex.Message}", ex);
         }
     }
+
+    // More than a hand-written file holds: aliases that multiply each other, or point at themselves, stop here.
+    private const int MostNodes = 50_000;
+    private const int MostNesting = 64;
+
+    // The tree with its aliases written out, no anchors, and no tags on names. Written back as loaded, an anchor name that
+    // is used twice comes out as a reference to its first use, which can turn one rule's action into another's.
+    private static YamlNode Plain(YamlNode node, int depth, ref int remaining, string path)
+    {
+        if (depth > MostNesting || --remaining < 0)
+        {
+            throw new ConfigFileException(path, "its aliases ('*name') repeat or nest without end");
+        }
+
+        switch (node)
+        {
+            case YamlScalarNode scalar:
+                // Kept as the object it is: a new node would write an empty value ("providers:") as an empty string.
+                scalar.Anchor = AnchorName.Empty;
+                return scalar;
+
+            case YamlSequenceNode sequence:
+                var list = new YamlSequenceNode { Style = sequence.Style, Tag = sequence.Tag };
+                foreach (var item in sequence.Children)
+                {
+                    list.Add(Plain(item, depth + 1, ref remaining, path));
+                }
+
+                return list;
+
+            case YamlMappingNode mapping:
+                var map = new YamlMappingNode { Style = mapping.Style, Tag = mapping.Tag };
+                foreach (var (key, value) in mapping.Children)
+                {
+                    var name = Plain(key, depth + 1, ref remaining, path);
+                    if (name is YamlScalarNode scalarName)
+                    {
+                        scalarName.Tag = TagName.Empty;
+                    }
+
+                    if (map.Children.ContainsKey(name))
+                    {
+                        throw new ConfigFileException(path, $"'{name}' is set twice");
+                    }
+
+                    map.Add(name, Plain(value, depth + 1, ref remaining, path));
+                }
+
+                return map;
+
+            default:
+                throw new ConfigFileException(path, "it holds a reference ('*name') to nothing");
+        }
+    }
+
+    // A rule written next to 'permissions' rather than under it, or under a misspelling of it, would only be reported as an
+    // unknown key, and the built-in rules would apply.
+    private static void RefuseMisplacedRules(YamlMappingNode root, string yaml, string path)
+    {
+        foreach (var key in root.Children.Keys.OfType<YamlScalarNode>())
+        {
+            var written = key.Value ?? string.Empty;
+            var outside = PermissionNames.Values.Any(name =>
+                name != "workingDirectory" && name.Equals(Bare(written), StringComparison.OrdinalIgnoreCase));
+
+            if (outside || (written != "permissions" && NamesThePermissions(written)))
+            {
+                throw Misplaced(written, path);
+            }
+        }
+
+        // The section indented under another one.
+        foreach (var unknown in FindUnknownKeys(yaml))
+        {
+            var dot = unknown.LastIndexOf('.');
+            if (dot >= 0 && NamesThePermissions(unknown[(dot + 1)..]))
+            {
+                throw Misplaced(unknown, path);
+            }
+        }
+    }
+
+    private static string Bare(string name) =>
+        name.Replace("_", string.Empty, StringComparison.Ordinal).Replace("-", string.Empty, StringComparison.Ordinal);
+
+    private static bool NamesThePermissions(string name) =>
+        Bare(name).Equals("permissions", StringComparison.OrdinalIgnoreCase)
+        || Bare(name).Equals("permission", StringComparison.OrdinalIgnoreCase);
+
+    private static PermissionConfigException Misplaced(string written, string path) =>
+        new(path, $"'{written}' is not read there; permission settings go under 'permissions:'");
+
+    // A tag changes what a value is read as: "!!null deny" reads as no value, and no value reads as "allow".
+    private static void RefuseTags(YamlNode node, string path)
+    {
+        if (!node.Tag.IsEmpty)
+        {
+            throw new PermissionConfigException(path, "tags ('!!name') are not read in 'permissions'");
+        }
+
+        switch (node)
+        {
+            case YamlMappingNode mapping:
+                foreach (var (key, value) in mapping.Children)
+                {
+                    RefuseTags(key, path);
+                    RefuseTags(value, path);
+                }
+
+                break;
+
+            case YamlSequenceNode sequence:
+                foreach (var item in sequence.Children)
+                {
+                    RefuseTags(item, path);
+                }
+
+                break;
+        }
+    }
+
+    // A dotted key with a permission name in the spelling the loaded tree has.
+    private static string AsRead(string key)
+    {
+        var parts = key.Split('.');
+        if (parts.Length > 1 && parts[0] == "permissions")
+        {
+            parts[1] = PermissionNames.GetValueOrDefault(parts[1], parts[1]);
+        }
+
+        return string.Join('.', parts);
+    }
+
+    // The names of the permissions section, as config.yaml spells them, by the spelling the permission files use.
+    private static readonly Dictionary<string, string> PermissionNames = typeof(PermissionConfig)
+        .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+        .Where(p => p.CanWrite)
+        .ToDictionary(
+            p => UnderscoredNamingConvention.Instance.Apply(p.Name),
+            p => CamelCaseNamingConvention.Instance.Apply(p.Name),
+            StringComparer.Ordinal);
+
+    private static readonly string[] RuleNames = ["pattern", "action", "priority", "reason"];
+
+    // Unlike the rest of the file, nothing in this section is left out with a warning: a rule or a default that is dropped
+    // lets through what it was written to stop. Either spelling of a name is read.
+    private static void ReadPermissionsSection(YamlMappingNode root, string path)
+    {
+        var key = new YamlScalarNode("permissions");
+        if (!root.Children.TryGetValue(key, out var node))
+        {
+            return;
+        }
+
+        RefuseTags(node, path);
+        if (node is not YamlMappingNode section)
+        {
+            throw new PermissionConfigException(path, "'permissions' holds no rules; remove the key to use the built-in ones");
+        }
+
+        var spelled = new YamlMappingNode();
+        foreach (var (nameNode, value) in section.Children)
+        {
+            var written = (nameNode as YamlScalarNode)?.Value ?? nameNode.ToString();
+            var name = PermissionNames.GetValueOrDefault(written, written);
+            if (!PermissionNames.ContainsValue(name))
+            {
+                throw new PermissionConfigException(path,
+                    $"'{written}' is not a permission setting ({string.Join(", ", PermissionNames.Values)})");
+            }
+
+            if (spelled.Children.ContainsKey(new YamlScalarNode(name)))
+            {
+                throw new PermissionConfigException(path, $"'{name}' is set twice, in two spellings");
+            }
+
+            if (IsNothing(value))
+            {
+                continue;
+            }
+
+            CheckPermissionValue(name, value, path);
+            spelled.Add(name, value);
+        }
+
+        root.Children[key] = spelled;
+    }
+
+    private static void CheckPermissionValue(string name, YamlNode value, string path)
+    {
+        if (name == "defaultAction")
+        {
+            CheckAction(value, name, path);
+            return;
+        }
+
+        var holds = typeof(PermissionConfig)
+            .GetProperty(name, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase)!
+            .PropertyType;
+        if (holds == typeof(List<string>))
+        {
+            if (value is not YamlSequenceNode names
+                || names.Children.Any(item => item is not YamlScalarNode || IsNothing(item)))
+            {
+                throw new PermissionConfigException(path, $"'{name}' is not a list of names");
+            }
+
+            return;
+        }
+
+        if (holds != typeof(List<PermissionRule>))
+        {
+            return;
+        }
+
+        if (value is not YamlSequenceNode rules)
+        {
+            throw new PermissionConfigException(path, $"'{name}' is not a list of rules");
+        }
+
+        foreach (var item in rules.Children)
+        {
+            if (item is not YamlMappingNode rule)
+            {
+                throw new PermissionConfigException(path, $"a rule in '{name}' is not a 'pattern' and an 'action'");
+            }
+
+            var hasPattern = false;
+            foreach (var (fieldNode, field) in rule.Children)
+            {
+                var written = (fieldNode as YamlScalarNode)?.Value ?? fieldNode.ToString();
+                if (!RuleNames.Contains(written, StringComparer.Ordinal))
+                {
+                    throw new PermissionConfigException(path,
+                        $"'{written}' in '{name}' is not part of a rule ({string.Join(", ", RuleNames)})");
+                }
+
+                hasPattern |= written == "pattern" && !IsNothing(field)
+                    && field is YamlScalarNode { Value: { } pattern } && !string.IsNullOrWhiteSpace(pattern);
+                if (written == "action")
+                {
+                    CheckAction(field, name, path);
+                }
+            }
+
+            if (!hasPattern)
+            {
+                throw new PermissionConfigException(path, $"a rule in '{name}' has no pattern");
+            }
+        }
+    }
+
+    private static void CheckAction(YamlNode value, string where, string path)
+    {
+        var written = (value as YamlScalarNode)?.Value;
+        if (!Enum.GetNames<PermissionAction>().Contains(written, StringComparer.OrdinalIgnoreCase))
+        {
+            throw new PermissionConfigException(path, $"'{written}' in '{where}' is not an action (allow, deny or ask)");
+        }
+    }
+
+    // "key:", "key: ~" and "key: null" say nothing.
+    private static bool IsNothing(YamlNode node) =>
+        node is YamlScalarNode { Style: ScalarStyle.Plain, Value: null or "" or "~" or "null" or "Null" or "NULL" };
 
     /// <summary>
     /// Lays <paramref name="source"/> over <paramref name="target"/>: mappings merge key by key, anything else (a scalar, a
@@ -370,11 +681,14 @@ public class ConfigurationManager
         }
     }
 
-    private static IronHiveConfig Read(YamlMappingNode merged)
+    private static IronHiveConfig Read(YamlMappingNode merged) =>
+        YamlConfigSerializer.Deserialize<IronHiveConfig>(Write(merged)) ?? new IronHiveConfig();
+
+    private static string Write(YamlMappingNode root)
     {
         using var writer = new StringWriter();
-        new YamlStream(new YamlDocument(merged)).Save(writer, assignAnchors: false);
-        return YamlConfigSerializer.Deserialize<IronHiveConfig>(writer.ToString()) ?? new IronHiveConfig();
+        new YamlStream(new YamlDocument(root)).Save(writer, assignAnchors: false);
+        return writer.ToString();
     }
 
     /// <summary>
@@ -567,26 +881,14 @@ public class ConfigurationManager
             return null;
         }
 
-        try
+        if (Parse(ReadText(_globalConfigPath), _globalConfigPath) is not { } root)
         {
-            var yaml = File.ReadAllText(_globalConfigPath);
-            var obj = new DeserializerBuilder().Build().Deserialize<object?>(yaml);
-            if (obj is null)
-            {
-                return null;
-            }
+            return null;
+        }
 
-            var json = new SerializerBuilder().JsonCompatible().Build().Serialize(obj);
-            return JsonNode.Parse(json);
-        }
-        catch (YamlException)
-        {
-            return null;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
+        var obj = new DeserializerBuilder().Build().Deserialize<object?>(Write(root));
+        var json = new SerializerBuilder().JsonCompatible().Build().Serialize(obj);
+        return JsonNode.Parse(json);
     }
 
     private void WriteJsonNodeAsYaml(JsonNode node)
@@ -594,6 +896,9 @@ public class ConfigurationManager
         Directory.CreateDirectory(Path.GetDirectoryName(_globalConfigPath)!);
         var obj = new DeserializerBuilder().Build().Deserialize<object?>(node.ToJsonString());
         var yaml = new SerializerBuilder().Build().Serialize(obj ?? new Dictionary<string, object>());
+
+        // What is written has to load: a value that does not fit would stop every later start, this command included.
+        _ = Parse(yaml, _globalConfigPath);
         File.WriteAllText(_globalConfigPath, yaml);
     }
 

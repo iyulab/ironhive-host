@@ -322,6 +322,16 @@ permissions:
       action: allow
 ```
 
+The same section can sit in `config.yaml` (`~/.ironhive/config.yaml`, or the project's), under the names above or in
+camelCase (`defaultAction`, `askBeforeDelete`, `mcpTools`, `externalDirectory`, `readOnlyTools`). A permission file, when
+the project has one, replaces it.
+
+A rule that cannot be read stops the start rather than being left out: a `config.yaml` that cannot be opened, is not YAML
+or holds a value that does not fit its setting, a `permissions` section with an unknown name or action, and a permission setting written outside that section, end every
+command with the file and the reason (under `run --server`, as a `start_failed` event). Fix the file by hand; `set` and
+`unset` do not write over a file they cannot read, and do not write a value that would not load. Any other unknown key
+outside `permissions` is still only reported.
+
 The `read` rules also decide what the directory tools show: a folder they deny (`read: .config-folder/** deny`) is left out of what `ListDirectory`, `GlobFiles` and `GrepFiles` list, match and search, not only refused for `ReadFile`. A file the rules would ask about stays listed, but a search does not return its lines unless the search itself was asked about on the same terms (the same rule, or an outside folder no rule covers); it names up to five such files and counts the rest, so the model can ask for one with `ReadFile`. These rules govern the file tools only - a shell command reads whatever the process can.
 
 ### Model Configuration

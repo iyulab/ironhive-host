@@ -84,6 +84,12 @@ try
     // A prompt that starts with a dash (a bullet list) is a value, not an option - see PromptArguments.
     return await app.RunAsync(PromptArguments.Normalize(args));
 }
+catch (Exception ex) when (args.Contains("--server") && args.Contains("run"))
+{
+    // In server mode stdout is the protocol channel, so a failure raised before the command runs is a wire event too.
+    await ServerStartFailure.ReportAsync(ex, Console.Out, Console.Error);
+    return 1;
+}
 catch (Exception ex) when (args.Contains("--json") && args.Contains("run"))
 {
     // `run --json` promises a JSON document on stdout, failures included — also one raised before the command runs.

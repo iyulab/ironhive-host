@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
 
 namespace IronHive.Host.Config;
@@ -10,9 +11,14 @@ public static class ConfigMigrator
     {
         WriteIndented = true,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        PropertyNameCaseInsensitive = true
+        PropertyNameCaseInsensitive = true,
+        // An action written as a word ("deny"); the numbers earlier versions wrote are read too.
+        Converters = { new JsonStringEnumConverter() },
     };
 
+    /// <exception cref="ConfigFileException">
+    /// The legacy file is there and cannot be read. Skipped, it would take its permission rules with it.
+    /// </exception>
     public static bool MigrateIfNeeded(string globalConfigPath, string projectRoot,
         string legacySettingsPath, ILogger? logger = null, bool considerProjectFile = true)
     {
@@ -46,10 +52,7 @@ public static class ConfigMigrator
         }
     }
 
-    /// <summary>
-    /// Reads a legacy settings.json file at the given path into an IronHiveConfig.
-    /// Returns null if the file does not exist or fails to parse.
-    /// </summary>
+    // Null when there is no legacy file.
     private static IronHiveConfig? TryLoadLegacyJson(string settingsFilePath)
     {
         if (!File.Exists(settingsFilePath))
@@ -64,7 +67,7 @@ public static class ConfigMigrator
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
-            return null;
+            throw new ConfigFileException(settingsFilePath, ex.Message, ex);
         }
     }
 }

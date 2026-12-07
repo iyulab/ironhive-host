@@ -5,6 +5,11 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to 0.x pre-1.0 versioning (breaking changes are expected).
 
+## Unreleased
+
+### Fixed
+- **Breaking** - **Permission rules in `config.yaml` hold or stop the run.** A `config.yaml` the host could not use - not YAML, a value that did not fit its setting, a file it could not open - was left out as a whole with a warning on stderr, its `permissions` section included, so the run started on the built-in rules. A `default_action` or `mcp_tools` spelled as in `permissions.yaml` was ignored the same way, and `ironhive set` on a file it could not parse replaced it with a file holding only the new key. Now such a file ends every command with its path and the reason (`run --server`: one `error` event coded `start_failed`), as a permission file does; both spellings of the permission names are read; an unknown name or action in `permissions`, a permission setting written outside it (`default_action:` at the top, `permission:`, `permissions:` indented under another section), a tag inside it, a second YAML document and a rule without a pattern are errors; `set` and `unset` neither overwrite a file they cannot read nor write one that would not load. A legacy `settings.json` that cannot be read stops the start too, instead of being passed over, and one that writes actions as words (`"deny"`) is migrated. Library: `ConfigurationManager.Load`, `GetValue`, `SetValue`, `UnsetValue` and `ListAll` throw `ConfigFileException` or `PermissionConfigException`. Under `run --server`, a failure while the host starts up is also reported as a `start_failed` event instead of console text on stdout (an argument the command line refuses is still printed as text). Migration: fix the file the message names; remove an empty `permissions:` key.
+
 ## 0.87.0 — 2026-12-07
 
 ### Fixed
