@@ -12,7 +12,7 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
 - **The servers warn when a turn completes without a `turn_end`.** `run --server` and the HTTP runner then send one without usage, cost or stop reason; that happened silently, so a processor that never ended its turns looked healthy.
 
 ### Security
-- **The shell tool's commands no longer see the environment variables an MCP plugin's `headerSources` reads** (`env:NAME`, with or without a scheme word). `shell.environment.passthrough` keeps one that a command needs.
+- **The shell tool's commands no longer see the environment variables an MCP plugin's `headerSources` reads** (`env:NAME`, with or without a scheme word). `shell.environment.passthrough` keeps one that a command needs. Library: `ShellHostConfig.ToToolOptions` takes an optional list of names learned later - recompile code that calls it.
 
 ## 0.89.0 — 2026-12-10
 
