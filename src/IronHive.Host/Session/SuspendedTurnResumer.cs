@@ -62,13 +62,12 @@ public static class SuspendedTurnResumer
                 continue;
             }
 
-            var (result, output, isError, awaitingInput, refusal) =
-                await ApprovedCall.RunAsync(wait, answer, bridge, tools, pipeline, cancellationToken);
+            var ran = await ApprovedCall.RunAsync(wait, answer, bridge, tools, pipeline, cancellationToken);
             await recorder.WriteResumedResultAsync(
-                wait, output, isError,
-                awaitingInput ? ToolRefusalCodes.AwaitingInput : refusal is { } kind ? AgentResponseMapper.WireName(kind) : null,
+                wait, ran.Output, ran.IsError,
+                ran.AwaitingInput ? ToolRefusalCodes.AwaitingInput : ran.Refusal is { } kind ? AgentResponseMapper.WireName(kind) : null,
                 cancellationToken);
-            results.Add(new FunctionResultContent(wait.ToolUseId, result));
+            results.Add(new FunctionResultContent(wait.ToolUseId, ran.Result));
         }
 
         var history = (await loop.GetHistoryAsync(cancellationToken)).ToList();

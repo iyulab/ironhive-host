@@ -735,10 +735,10 @@ public record SessionPageEvent(string? Id, string SessionId, IReadOnlyList<Sessi
 /// <c>tool_use</c> (<paramref name="Tool"/>, <paramref name="Input"/>, <paramref name="CallId"/>), <c>tool_result</c>
 /// (<paramref name="CallId"/>, <paramref name="Text"/>, <paramref name="IsError"/>, <paramref name="Refusal"/>) or
 /// <c>call_outcome</c> (<paramref name="CallId"/>, <paramref name="Tool"/>, <paramref name="Outcome"/>,
-/// <paramref name="Text"/>). The shape is this protocol's own; the stored transcript format behind it can change without
+/// <paramref name="Refusal"/>, <paramref name="Text"/>). The shape is this protocol's own; the stored transcript format behind it can change without
 /// changing it.
-/// <para>On a <c>tool_result</c>, <c>Refusal</c> is the <see cref="ToolRefusalCodes"/> value the live <c>tool_end</c> carried,
-/// null when the tool ran. A released call (<c>awaiting_input</c>, <c>awaiting_approval</c>) has not failed: its
+/// <para><c>Refusal</c> is the <see cref="ToolRefusalCodes"/> value the live <c>tool_end</c> carried, null for an ordinary
+/// result; some are given after the tool ran (<c>result_withheld</c>, <c>timed_out</c>). A released call (<c>awaiting_input</c>, <c>awaiting_approval</c>) has not failed: its
 /// <c>call_outcome</c> follows once the person answers or the wait expires.</para>
 /// <para>A <c>call_outcome</c> is the engine's note to the model about a call its turn went on without - nobody typed it -
 /// and <c>Outcome</c> is one of <see cref="CallOutcomeCodes"/>.</para>
@@ -753,13 +753,16 @@ public static class CallOutcomeCodes
     /// <summary>The call ran to its end.</summary>
     public const string Finished = "finished";
 
-    /// <summary>The call ran and failed.</summary>
+    /// <summary>The call ran and reported a failure.</summary>
     public const string Failed = "failed";
 
-    /// <summary>The call did not run: refused, rejected, expired, or its tool was not there.</summary>
+    /// <summary>The call did not run: refused, rejected, its approval expired, or its tool was not there.</summary>
     public const string NotRun = "not_run";
 
-    /// <summary>Whether the call did anything is not known: it was cancelled or lost on the way, or stopped at its time limit.</summary>
+    /// <summary>
+    /// Whether the call did anything is not known: it was cancelled, lost on the way or stopped at a time limit, or its server
+    /// asked the person something and never reported completing it.
+    /// </summary>
     public const string Unconfirmed = "unconfirmed";
 
     /// <summary>The approved call started and now waits for the person's answer to a server's question.</summary>

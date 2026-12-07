@@ -128,6 +128,11 @@ public record CallOutcome
     /// <summary>One of <see cref="IronHive.Host.Protocol.CallOutcomeCodes"/>.</summary>
     [JsonPropertyName("status")]
     public required string Status { get; init; }
+
+    /// <summary>The <see cref="IronHive.Host.Protocol.ToolRefusalCodes"/> value the outcome's live <c>tool_end</c> carried.</summary>
+    [JsonPropertyName("refusal")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Refusal { get; init; }
 }
 
 /// <summary>
@@ -190,8 +195,9 @@ public record ToolResultEntry : TranscriptEntry
     public bool IsError { get; init; }
 
     /// <summary>
-    /// Why the call has no ordinary result, as the live <c>tool_end</c> says it
-    /// (<see cref="IronHive.Host.Protocol.ToolRefusalCodes"/>); null when the tool ran.
+    /// The refusal the live <c>tool_end</c> carried (<see cref="IronHive.Host.Protocol.ToolRefusalCodes"/>), null for an
+    /// ordinary result. Some are given after the tool ran (<c>result_withheld</c>, <c>timed_out</c>, <c>repeated_error</c>,
+    /// <c>repeated_result</c>).
     /// </summary>
     [JsonPropertyName("refusal")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

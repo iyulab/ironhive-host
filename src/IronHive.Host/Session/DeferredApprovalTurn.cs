@@ -54,18 +54,29 @@ public static class DeferredApprovalTurn
 
         if (bridge.WaitLog is { } log)
         {
-            await log.SettledAsync(wait.RequestId, CancellationToken.None);
+            try
+            {
+                await log.SettledAsync(wait.RequestId, CancellationToken.None);
+            }
+            catch when (approved)
+            {
+                // Not closed on record, and not run: it still waits
+                bridge.ReopenDeferred(wait);
+                throw;
+            }
         }
 
         string output;
         bool isError;
         var awaitingInput = false;
         var cancelled = false;
+        var unconfirmed = false;
         ToolCallRefusalKind? refusal = null;
         try
         {
-            (_, output, isError, awaitingInput, refusal) =
-                await ApprovedCall.RunAsync(wait, outcome.Answer, bridge, tools, pipeline, cancellationToken);
+            var ran = await ApprovedCall.RunAsync(wait, outcome.Answer, bridge, tools, pipeline, cancellationToken);
+            (output, isError, awaitingInput, refusal, unconfirmed) =
+                (ran.Output, ran.IsError, ran.AwaitingInput, ran.Refusal, ran.Unconfirmed);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -78,7 +89,7 @@ public static class DeferredApprovalTurn
 
         var status = awaitingInput ? CallOutcomeCodes.AwaitingInput
             : outcome.Expired || (cancelled && !approved) ? CallOutcomeCodes.NotRun
-            : cancelled ? CallOutcomeCodes.Unconfirmed
+            : cancelled || unconfirmed ? CallOutcomeCodes.Unconfirmed
             : refusal is { } kind ? CallOutcomes.Of(kind)
             : isError ? CallOutcomeCodes.Failed
             : CallOutcomeCodes.Finished;
@@ -96,12 +107,26 @@ public static class DeferredApprovalTurn
         };
 
         var note = Note(wait, outcome.Expired, status, refusal, output);
-        var told = CallOutcomes.TellAsync(
-            loop, recorder, result, note, new CallOutcome { CallId = wait.ToolUseId, Tool = wait.Tool, Status = status },
-            cancelled, cancellationToken);
-        await foreach (var chunk in told)
+        var kept = new CallOutcome
         {
+            CallId = wait.ToolUseId,
+            Tool = wait.Tool,
+            Status = status,
+            Refusal = awaitingInput ? ToolRefusalCodes.AwaitingInput
+                : refusal is { } refused ? AgentResponseMapper.WireName(refused) : null,
+        };
+        var modelTurnRan = false;
+        await foreach (var chunk in CallOutcomes.TellAsync(loop, recorder, result, note, kept, cancelled, cancellationToken))
+        {
+            modelTurnRan |= !ReferenceEquals(chunk, result);
             yield return chunk;
+        }
+
+        // The outcome is out and kept; a turn cancelled before the model heard of it still ends as cancelled (a cancel that
+        // lands after the model's turn finished must not end it a second time)
+        if (!modelTurnRan)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
         }
     }
 
@@ -114,7 +139,7 @@ public static class DeferredApprovalTurn
                 "It was approved and started, and now waits for the person to answer a question from the server. It has not finished.",
             CallOutcomeCodes.NotRun => expired ? "No answer came in time, so it did not run." : "It did not run.",
             CallOutcomeCodes.Unconfirmed =>
-                "It was approved and started, and was stopped before it finished; it is not confirmed what it did.",
+                "It was approved and started, and ended without a confirmed outcome; it is not confirmed what it did.",
             CallOutcomeCodes.Failed => "It was approved and ran, and failed.",
             _ => refusal == ToolCallRefusalKind.ResultWithheld
                 ? "It was approved and ran; its result was withheld."

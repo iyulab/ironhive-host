@@ -1780,20 +1780,22 @@ public sealed class DeferredElicitationTests : IDisposable
     }
 
     [Theory]
-    [InlineData("answered", "finished")]
-    [InlineData("cancelled_mid_send", "unconfirmed")]
-    [InlineData("send_failed", "unconfirmed")]
-    [InlineData("server_refused", "failed")]
-    [InlineData("expired", "not_run")]
-    [InlineData("denied", "not_run")]
-    public async Task AStoredOutcome_SaysWhatBecameOfTheCall(string how, string outcome)
+    // The server has had the call since it first asked, and an error result does not say whether it answered: short of the
+    // call's result, nothing says what it did
+    [InlineData("answered", "finished", null)]
+    [InlineData("cancelled_mid_send", "unconfirmed", null)]
+    [InlineData("send_failed", "unconfirmed", null)]
+    [InlineData("error_result", "unconfirmed", null)]
+    [InlineData("expired", "unconfirmed", "timed_out")]
+    [InlineData("denied", "unconfirmed", "denied")]
+    public async Task AStoredOutcome_SaysWhatBecameOfTheCall(string how, string outcome, string? refusal)
     {
         var ct = WithTimeout();
         var p = await StartAsync(TimeSpan.FromMinutes(5), recorded: true, ct);
         using var turn = new CancellationTokenSource();
         p.Plugins.CancelOnReissue = how == "cancelled_mid_send" ? turn : null;
         p.Plugins.ThrowOnReissue = how == "send_failed";
-        p.Plugins.RefuseWith = how == "server_refused" ? "the request state has expired" : null;
+        p.Plugins.RefuseWith = how == "error_result" ? "Tool call failed: the connection was reset" : null;
         IToolCallPolicy? policy = null;
         if (how == "denied")
         {
@@ -1816,6 +1818,7 @@ public sealed class DeferredElicitationTests : IDisposable
 
         var note = (await StoredEntriesAsync(p.Recorder!.Session.Id, ct)).Should().ContainSingle(e => Field(e, "kind") == "call_outcome").Subject;
         Field(note, "outcome").Should().Be(outcome);
+        Field(note, "refusal").Should().Be(refusal, "as the live tool_end said");
     }
 
     [Fact]

@@ -122,7 +122,6 @@ public static class AwaitingInputTurn
         bool isError;
         var awaitingAgain = false;
         var cancelled = false;
-        var sendFailed = false;
         var denied = false;
         if (answer.Expired)
         {
@@ -137,7 +136,7 @@ public static class AwaitingInputTurn
         }
         else
         {
-            (output, isError, awaitingAgain, cancelled, sendFailed) = await SendAgainAsync(manager, wait, answer, onSendFailure, cancellationToken);
+            (output, isError, awaitingAgain, cancelled) = await SendAgainAsync(manager, wait, answer, onSendFailure, cancellationToken);
         }
 
         var callId = entry.CallId ?? wait.RequestId;
@@ -166,11 +165,10 @@ public static class AwaitingInputTurn
         {
             CallId = callId,
             Tool = entry.ToolName,
-            // A call that was lost on the way (cancelled, or the send failed) may still have reached its server
-            Status = answer.Expired || denied ? CallOutcomeCodes.NotRun
-                : cancelled || sendFailed ? CallOutcomeCodes.Unconfirmed
-                : isError ? CallOutcomeCodes.Failed
-                : CallOutcomeCodes.Finished,
+            // The server has had the call since it first asked, and an error result does not say whether the server answered:
+            // short of the call's result, nothing says what it did
+            Status = isError ? CallOutcomeCodes.Unconfirmed : CallOutcomeCodes.Finished,
+            Refusal = result.ToolResult!.RefusalKind is { } kind ? AgentResponseMapper.WireName(kind) : null,
         };
         await foreach (var chunk in CallOutcomes.TellAsync(loop, recorder, result, note, outcome, cancelled, cancellationToken))
         {
@@ -179,23 +177,23 @@ public static class AwaitingInputTurn
     }
 
     // The server judges the answer and its own state: a refusal of an expired state is the call's result, not a failure here.
-    private static async Task<(string Output, bool IsError, bool AwaitingAgain, bool Cancelled, bool SendFailed)> SendAgainAsync(
+    private static async Task<(string Output, bool IsError, bool AwaitingAgain, bool Cancelled)> SendAgainAsync(
         IMcpPluginManager manager, AwaitingInputWait wait, AwaitingInputAnswer answer, Action<Exception>? onSendFailure, CancellationToken cancellationToken)
     {
         try
         {
             var result = await manager.ReissueAsync(wait.Entry, wait.AnswersFor(answer.Action, answer.Content), cancellationToken);
-            return (result.Content ?? string.Empty, result.IsError, result.AwaitingInput is not null, false, false);
+            return (result.Content ?? string.Empty, result.IsError, result.AwaitingInput is not null, false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             // The wait is already settled and the server may have received the call: say so, and do not send it again
-            return (CancelledText, true, false, true, false);
+            return (CancelledText, true, false, true);
         }
         catch (Exception ex)
         {
             onSendFailure?.Invoke(ex);
-            return (SendFailedText, true, false, false, true);
+            return (SendFailedText, true, false, false);
         }
     }
 

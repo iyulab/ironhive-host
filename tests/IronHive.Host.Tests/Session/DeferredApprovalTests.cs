@@ -343,10 +343,15 @@ public sealed class DeferredApprovalTests : IDisposable
         };
 
         var chunks = new List<AgentResponseChunk>();
-        await foreach (var chunk in DeferredApprovalTurn.RunAsync(p.Loop, Approved(Wait()), p.Bridge, p.Recorder, tools, p.Pipeline, turn.Token))
+        var run = async () =>
         {
-            chunks.Add(chunk);
-        }
+            await foreach (var chunk in DeferredApprovalTurn.RunAsync(p.Loop, Approved(Wait()), p.Bridge, p.Recorder, tools, p.Pipeline, turn.Token))
+            {
+                chunks.Add(chunk);
+            }
+        };
+
+        await run.Should().ThrowAsync<OperationCanceledException>("the runner reads that as stop_reason cancelled");
 
         var result = chunks.Should().ContainSingle().Subject.ToolResult!;
         result.Success.Should().BeFalse();
@@ -377,7 +382,8 @@ public sealed class DeferredApprovalTests : IDisposable
         var p = await StartAsync(TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(5), recorded: true, ct);
         await new SessionManager(_dir).SaveApprovalWaitAsync(p.Recorder!.Session, Wait(), ct);
         var answers = new List<DeferredApproval>();
-        using var attached = p.Bridge.Attach((_, _) => Task.CompletedTask, answers.Add);
+        var published = new List<ServerEvent>();
+        using var attached = p.Bridge.Attach((evt, _) => { published.Add(evt); return Task.CompletedTask; }, answers.Add);
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
 
@@ -392,6 +398,7 @@ public sealed class DeferredApprovalTests : IDisposable
         _written.Should().BeEmpty();
         var sessions = new SessionManager(_dir);
         (await sessions.GetPendingApprovalsAsync(p.Recorder.Session, ct)).Should().ContainSingle("the wait is still open on record");
+        published.OfType<HitlRequestEvent>().Should().ContainSingle(e => e.Id == "approval-1", "the client that answered is asked again");
         p.Bridge.Resolve(new HitlResponseRequest(true, Id: "approval-1")).Should().BeTrue("and the client can answer it again in this process");
         answers.Should().ContainSingle();
     }
@@ -408,10 +415,14 @@ public sealed class DeferredApprovalTests : IDisposable
         await cancelled.CancelAsync();
         var answer = new DeferredApproval(Wait(), new HitlResponseRequest(false, "no", "approval-1"), expired);
 
-        await foreach (var _ in DeferredApprovalTurn.RunAsync(p.Loop, answer, p.Bridge, p.Recorder, p.Tools, p.Pipeline, cancelled.Token))
+        var run = async () =>
         {
-        }
+            await foreach (var _ in DeferredApprovalTurn.RunAsync(p.Loop, answer, p.Bridge, p.Recorder, p.Tools, p.Pipeline, cancelled.Token))
+            {
+            }
+        };
 
+        await run.Should().ThrowAsync<OperationCanceledException>();
         _written.Should().BeEmpty();
         (await StoredOutcomeAsync(p, ct))!.Outcome!.Status.Should().Be("not_run");
     }
@@ -450,6 +461,59 @@ public sealed class DeferredApprovalTests : IDisposable
         var result = chunks.First(c => c.ToolResult is not null).ToolResult!;
         result.RefusalKind.Should().Be(IronHive.Agent.Mode.ToolCallRefusalKind.Rejected);
         result.Success.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("mcp_error", "failed")]
+    [InlineData("threw", "failed")]
+    [InlineData("time_limit", "unconfirmed")]
+    [InlineData("connection_lost", "unconfirmed")]
+    public async Task AnApprovedCallThatDoesNotSucceed_IsNotStoredAsFinished(string how, string outcome)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var p = await StartAsync(TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(5), recorded: true, ct);
+        var tools = new List<AITool>
+        {
+            AIFunctionFactory.Create((string text) => how switch
+            {
+                "mcp_error" => (object)new { isError = true, content = new[] { new { type = "text", text = "no such note" } } },
+                "threw" => throw new InvalidOperationException("no such note"),
+                "time_limit" => throw new TimeoutException("the command ran longer than 30 s"),
+                _ => throw new HttpRequestException("the connection was reset"),
+            }, "write_note"),
+        };
+
+        var chunks = new List<AgentResponseChunk>();
+        await foreach (var chunk in DeferredApprovalTurn.RunAsync(p.Loop, Approved(Wait()), p.Bridge, p.Recorder, tools, p.Pipeline, ct))
+        {
+            chunks.Add(chunk);
+        }
+
+        chunks.First(c => c.ToolResult is not null).ToolResult!.Success.Should().BeFalse();
+        (await StoredOutcomeAsync(p, ct))!.Outcome!.Status.Should().Be(outcome);
+    }
+
+    [Fact]
+    public async Task AnApprovalWhoseCloseCannotBeWritten_DoesNotRun_AndWaitsAgain()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var p = await StartAsync(TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(5), recorded: false, ct);
+        var log = Substitute.For<IApprovalWaitLog>();
+        log.SettledAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ => Task.FromException(new IOException("disk full")));
+        p.Bridge.WaitLog = log;
+        var answers = new List<DeferredApproval>();
+        using var attached = p.Bridge.Attach((_, _) => Task.CompletedTask, answers.Add);
+
+        var run = async () =>
+        {
+            await foreach (var _ in DeferredApprovalTurn.RunAsync(p.Loop, Approved(Wait()), p.Bridge, null, p.Tools, p.Pipeline, ct))
+            {
+            }
+        };
+
+        await run.Should().ThrowAsync<IOException>();
+        _written.Should().BeEmpty();
+        p.Bridge.Resolve(new HitlResponseRequest(true, Id: "approval-1")).Should().BeTrue();
     }
 
     [Fact]

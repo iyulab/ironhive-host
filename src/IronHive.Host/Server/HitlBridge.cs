@@ -496,9 +496,13 @@ public sealed partial class HitlBridge : IHumanApprovalService, IMcpElicitationH
         Defer(wait, unsent: true);
     }
 
-    // A deferred request whose answer was taken but not used (its turn was cancelled before the call ran): it waits again,
-    // its time still counted from when it was first sent
-    internal void ReopenDeferred(ApprovalWaitEntry wait) => Defer(wait, unsent: false);
+    // A deferred request whose answer was taken but not used (the call did not run): it waits again, is sent again so the
+    // client knows to answer it, and its time still counts from when it was first sent
+    internal void ReopenDeferred(ApprovalWaitEntry wait)
+    {
+        Defer(wait, unsent: true);
+        _ = ReofferDeferredAsync();
+    }
 
     /// <summary>
     /// Sends again, with their original ids, the deferred requests registered with <see cref="RestoreDeferred"/> and the

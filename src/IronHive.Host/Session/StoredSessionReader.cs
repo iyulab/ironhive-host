@@ -105,7 +105,8 @@ public sealed class StoredSessionReader
     private static SessionEntryItem? ToItem(TranscriptEntry entry) => entry switch
     {
         UserMessageEntry { Outcome: { } outcome } note =>
-            new SessionEntryItem("call_outcome", note.Content, Tool: outcome.Tool, CallId: outcome.CallId, Outcome: outcome.Status),
+            new SessionEntryItem(
+                "call_outcome", note.Content, Tool: outcome.Tool, CallId: outcome.CallId, Refusal: outcome.Refusal, Outcome: outcome.Status),
         UserMessageEntry user => new SessionEntryItem("user", user.Content),
         AssistantMessageEntry assistant => new SessionEntryItem("assistant", assistant.Content),
         ToolUseEntry use => new SessionEntryItem("tool_use", Tool: use.Tool, Input: ToJson(use.Input), CallId: use.ToolUseId),
