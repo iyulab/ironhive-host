@@ -206,6 +206,10 @@ public sealed class SuspendedApprovalTests : IDisposable
         var result = lastRequest.SelectMany(m => m.Contents.OfType<FunctionResultContent>()).Should().ContainSingle(r => r.CallId == "call-1").Subject;
         (result.Result?.ToString() ?? string.Empty).Should().Contain(approve ? "saved buy milk" : "not now");
 
+        (await new SessionManager(_dir).ReadTranscriptAsync((await new SessionManager(_dir).OpenSessionAsync("worker-1", "/proj", "m", ct)), ct))
+            .OfType<ToolResultEntry>().Should().ContainSingle(r => r.ToolUseId == "call-1")
+            .Which.Refusal.Should().Be(approve ? null : "rejected");
+
         // Third start: nothing is pending, and the transcript holds the whole turn
         var third = await StartAsync(ct);
         third.Pending.Should().BeEmpty();

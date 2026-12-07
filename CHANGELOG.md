@@ -5,6 +5,14 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to 0.x pre-1.0 versioning (breaking changes are expected).
 
+## Unreleased
+
+### Added
+- **Breaking** - **A stored conversation says which calls were released or refused, and which entries the engine wrote.** `read_session` returned a released call (`awaiting_input`, `awaiting_approval`) as a plain failed `tool_result`, and the engine's note about its later outcome as a `user` message. A `tool_result` entry now carries `refusal` - the code the live `tool_end` carried - and the note is its own entry kind, `call_outcome`, with `call_id`, `tool` and `outcome` (`CallOutcomeCodes`: `finished`, `failed`, `not_run`, `unconfirmed`, `awaiting_input`). The model's restored history is unchanged, and transcripts written by earlier versions still read (their entries carry neither). Migration: a client that shows `user` entries handles `call_outcome` too; `SessionEntryItem` has two more parameters; `ISessionManager.SaveToolResultAsync`, `SessionTurnRecorder.WriteHostResultAsync` and `WriteResumedResultAsync` take `refusal` before the cancellation token (pass the token by name), and an `ISessionManager` implementation adds `SaveCallOutcomeAsync`.
+
+### Fixed
+- **The note about a deferred approval says whether the call ran.** Any refusal after the approval was reported to the model as «It did not run», including a result that was withheld after the call had run, and a call stopped at its time limit (now: not confirmed what it did).
+
 ## 0.88.0 — 2026-12-08
 
 ### Fixed

@@ -3,6 +3,7 @@ using System.Text.Json;
 using IronHive.Agent.Invocation;
 using IronHive.Agent.Loop;
 using IronHive.Agent.Mode;
+using IronHive.Host.Protocol;
 using IronHive.Host.Server;
 using Microsoft.Extensions.AI;
 
@@ -48,8 +49,8 @@ public static class DeferredApprovalTurn
             await log.SettledAsync(wait.RequestId, CancellationToken.None);
         }
 
-        var (result, output, isError, awaitingInput) = await ApprovedCall.RunAsync(wait, outcome.Answer, bridge, tools, pipeline, cancellationToken);
-        var refusal = result as ToolCallRefusal;
+        var (_, output, isError, awaitingInput, refusal) =
+            await ApprovedCall.RunAsync(wait, outcome.Answer, bridge, tools, pipeline, cancellationToken);
         yield return new AgentResponseChunk
         {
             ToolResult = new ToolCallResult
@@ -59,15 +60,21 @@ public static class DeferredApprovalTurn
                 Arguments = wait.Arguments is { } args ? args.GetRawText() : "{}",
                 Result = output,
                 Success = !isError,
-                RefusalKind = refusal?.Kind,
+                RefusalKind = refusal,
             }
         };
 
-        var note = Note(wait, outcome, output, isError, refusal is not null, awaitingInput);
+        var status = awaitingInput ? CallOutcomeCodes.AwaitingInput
+            : outcome.Expired ? CallOutcomeCodes.NotRun
+            : refusal is { } kind ? CallOutcomes.Of(kind)
+            : isError ? CallOutcomeCodes.Failed
+            : CallOutcomeCodes.Finished;
+        var note = Note(wait, outcome.Expired, status, refusal, output);
         var turn = loop.RunStreamingAsync(note, cancellationToken);
         if (recorder is not null)
         {
-            turn = recorder.RecordAsync(note, turn, cancellationToken);
+            turn = recorder.RecordOutcomeAsync(
+                note, new CallOutcome { CallId = wait.ToolUseId, Tool = wait.Tool, Status = status }, turn, cancellationToken);
         }
 
         await foreach (var chunk in turn.WithCancellation(cancellationToken))
@@ -77,17 +84,20 @@ public static class DeferredApprovalTurn
     }
 
     /// <summary>The message that tells the model what became of its deferred call.</summary>
-    internal static string Note(ApprovalWaitEntry wait, DeferredApproval outcome, string output, bool isError, bool notRun, bool awaitingInput = false)
+    internal static string Note(ApprovalWaitEntry wait, bool expired, string status, ToolCallRefusalKind? refusal, string output)
     {
-        var what = awaitingInput
-            ? "It was approved and started, and now waits for the person to answer a question from the server. It has not finished."
-            : outcome.Expired
-            ? "No answer came in time, so it did not run."
-            : notRun
-                ? "It did not run."
-                : isError
-                    ? "It was approved and ran, and failed."
-                    : "It was approved and has now run.";
+        var what = status switch
+        {
+            CallOutcomeCodes.AwaitingInput =>
+                "It was approved and started, and now waits for the person to answer a question from the server. It has not finished.",
+            CallOutcomeCodes.NotRun => expired ? "No answer came in time, so it did not run." : "It did not run.",
+            CallOutcomeCodes.Unconfirmed =>
+                "It was approved and started, and was stopped before it finished; it is not confirmed what it did.",
+            CallOutcomeCodes.Failed => "It was approved and ran, and failed.",
+            _ => refusal == ToolCallRefusalKind.ResultWithheld
+                ? "It was approved and ran; its result was withheld."
+                : "It was approved and has now run.",
+        };
         return $"[Approval outcome] Your earlier call to {wait.Tool} (call {wait.ToolUseId}) was waiting for approval. {what}\n"
             + $"Result:\n{output}";
     }

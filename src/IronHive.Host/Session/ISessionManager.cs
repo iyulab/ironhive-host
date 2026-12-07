@@ -80,9 +80,17 @@ public interface ISessionManager
     Task SaveToolUseAsync(Session session, string tool, object input, string toolUseId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Saves a tool result to the session transcript.
+    /// Saves a tool result to the session transcript. <paramref name="refusal"/> is the
+    /// <see cref="IronHive.Host.Protocol.ToolRefusalCodes"/> value of a call that has no ordinary result.
     /// </summary>
-    Task SaveToolResultAsync(Session session, string toolUseId, string output, bool isError = false, CancellationToken cancellationToken = default);
+    Task SaveToolResultAsync(
+        Session session, string toolUseId, string output, bool isError = false, string? refusal = null, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Saves a message the engine wrote to the model about a call its turn went on without. It restores as a user message
+    /// and reads back to a client as the engine's own entry.
+    /// </summary>
+    Task SaveCallOutcomeAsync(Session session, string content, CallOutcome outcome, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Saves a tool call that waits for a human answer (<see cref="ApprovalWaitEntry"/>). The call itself is saved with

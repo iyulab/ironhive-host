@@ -211,7 +211,7 @@ public class AgentLoopSessionExtensionsTests : IDisposable
             session,
             Arg.Any<string>(),
             "file1.txt\nfile2.txt",
-            false, Arg.Any<CancellationToken>());
+            false, null, Arg.Any<CancellationToken>());
         await _mockSessionManager.Received(1).SaveAssistantMessageAsync(session, "Done!", Arg.Any<CancellationToken>());
     }
 
@@ -244,7 +244,7 @@ public class AgentLoopSessionExtensionsTests : IDisposable
             session,
             Arg.Any<string>(),
             "Error: command not found",
-            true, Arg.Any<CancellationToken>()); // isError = true
+            true, null, Arg.Any<CancellationToken>()); // isError = true
     }
 
     [Fact]
@@ -276,7 +276,7 @@ public class AgentLoopSessionExtensionsTests : IDisposable
             session,
             Arg.Any<string>(),
             "file1.txt\nfile2.txt",
-            false, Arg.Any<CancellationToken>()); // isError = false
+            false, null, Arg.Any<CancellationToken>()); // isError = false
     }
 
     private static SessionData CreateTestSession(string id)

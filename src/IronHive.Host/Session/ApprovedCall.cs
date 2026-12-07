@@ -14,7 +14,7 @@ namespace IronHive.Host.Session;
 /// </summary>
 internal static class ApprovedCall
 {
-    public static async Task<(object? Result, string Output, bool IsError, bool AwaitingInput)> RunAsync(
+    public static async Task<(object? Result, string Output, bool IsError, bool AwaitingInput, ToolCallRefusalKind? Refusal)> RunAsync(
         ApprovalWaitEntry wait,
         HitlResponseRequest answer,
         HitlBridge bridge,
@@ -26,7 +26,7 @@ internal static class ApprovedCall
         if (function is null)
         {
             var missing = $"Error: the tool '{wait.Tool}' is not available here; the call did not run.";
-            return (missing, missing, true, false);
+            return (missing, missing, true, false, ToolCallRefusalKind.UnknownTool);
         }
 
         var arguments = Arguments(wait.Arguments);
@@ -67,12 +67,12 @@ internal static class ApprovedCall
             // The call may have been released while the server's question to the person was open: what came back is then a
             // placeholder, not the tool's result
             var released = bridge.IsAwaitingInput(wait.ToolUseId);
-            return (result, Describe(result), released || result is ToolCallRefusal, released);
+            return (result, Describe(result), released || result is ToolCallRefusal, released, (result as ToolCallRefusal)?.Kind);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             var failed = $"Error: {ex.Message}";
-            return (failed, failed, true, false);
+            return (failed, failed, true, false, null);
         }
     }
 

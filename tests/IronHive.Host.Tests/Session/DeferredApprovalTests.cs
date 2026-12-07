@@ -222,8 +222,95 @@ public sealed class DeferredApprovalTests : IDisposable
         note.Should().StartWith("[Approval outcome]").And.Contain("call-1").And.Contain(approve ? "saved buy milk" : "not now");
         p.Model.DanglingCalls.Should().BeEmpty("every model request had a result for every call");
 
+        // The stored form says what the live stream said (read_session)
+        var page = await new StoredSessionReader(new SessionManager(_dir), "/proj").ReadAsync(new ReadSessionRequest(p.Recorder!.Session.Id), ct);
+        var entries = JsonSerializer.SerializeToElement(page, JsonOpts).GetProperty("entries").EnumerateArray().Select(e => e.ToString()).ToList();
+        entries.Should().ContainSingle(e => e.Contains("awaiting_approval", StringComparison.Ordinal))
+            .Which.Should().Contain("tool_result");
+        entries.Should().ContainSingle(e => e.Contains("call_outcome", StringComparison.Ordinal))
+            .Which.Should().Contain(approve ? "\"finished\"" : "\"not_run\"").And.Contain("write_note");
+
         var restarted = await StartAsync(TimeSpan.FromMilliseconds(200), TimeSpan.FromMinutes(5), recorded: true, ct);
         restarted.Pending.Should().BeEmpty("the answer settled the request");
+    }
+
+    private static readonly Dictionary<ToolCallRefusalKind, string> RefusalOutcomes = new()
+    {
+        [ToolCallRefusalKind.Denied] = "not_run",
+        [ToolCallRefusalKind.ApprovalUnavailable] = "not_run",
+        [ToolCallRefusalKind.Rejected] = "not_run",
+        [ToolCallRefusalKind.InvalidArguments] = "not_run",
+        [ToolCallRefusalKind.RepeatedCall] = "not_run",
+        [ToolCallRefusalKind.UnknownTool] = "not_run",
+        [ToolCallRefusalKind.AwaitingApproval] = "not_run",
+        [ToolCallRefusalKind.ResultWithheld] = "finished",
+        [ToolCallRefusalKind.RepeatedResult] = "finished",
+        [ToolCallRefusalKind.RepeatedError] = "failed",
+        [ToolCallRefusalKind.TimedOut] = "unconfirmed",
+    };
+
+    // A kind the agent adds later fails here until someone says whether such a call ran
+    [Fact]
+    public void EveryRefusalKind_SaysWhetherTheCallRan()
+    {
+        RefusalOutcomes.Keys.Should().BeEquivalentTo(Enum.GetValues<ToolCallRefusalKind>());
+        foreach (var (kind, outcome) in RefusalOutcomes)
+        {
+            CallOutcomes.Of(kind).Should().Be(outcome, kind.ToString());
+        }
+    }
+
+    [Theory]
+    [InlineData(ToolCallRefusalKind.ResultWithheld, "ran; its result was withheld")]
+    [InlineData(ToolCallRefusalKind.TimedOut, "it is not confirmed what it did")]
+    [InlineData(ToolCallRefusalKind.Denied, "It did not run.")]
+    [InlineData(ToolCallRefusalKind.RepeatedError, "ran, and failed")]
+    public void TheNoteAboutARefusedApprovedCall_SaysWhetherItRan(ToolCallRefusalKind kind, string says)
+    {
+        var wait = new ApprovalWaitEntry
+        {
+            Timestamp = DateTimeOffset.UtcNow,
+            RequestId = "r",
+            ToolUseId = "c",
+            Tool = "write_note",
+            Arguments = JsonSerializer.SerializeToElement(new { text = "x" }),
+        };
+
+        var note = DeferredApprovalTurn.Note(wait, expired: false, CallOutcomes.Of(kind), kind, "out");
+
+        note.Should().Contain(says);
+        if (CallOutcomes.Of(kind) != "not_run")
+        {
+            note.Should().NotContain("did not run");
+        }
+    }
+
+    [Fact]
+    public async Task AnApprovedCallWhoseToolIsGone_ReadsAsUnknownTool_AndAsNotRun()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var p = await StartAsync(TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(5), recorded: true, ct);
+        var wait = new ApprovalWaitEntry
+        {
+            Timestamp = DateTimeOffset.UtcNow,
+            RequestId = "approval-1",
+            ToolUseId = "call-g",
+            Tool = "removed_tool",
+            Arguments = JsonSerializer.SerializeToElement(new { text = "x" }),
+        };
+
+        var events = new List<ServerEvent>();
+        await foreach (var evt in DeferredApprovalTurn
+            .RunAsync(p.Loop, new DeferredApproval(wait, new HitlResponseRequest(true, Id: "approval-1"), Expired: false),
+                p.Bridge, p.Recorder, p.Tools, p.Pipeline, ct)
+            .ToServerEvents(ct: ct))
+        {
+            events.Add(evt);
+        }
+
+        events.OfType<ToolEndEvent>().Should().ContainSingle().Which.Refusal.Should().Be(ToolRefusalCodes.UnknownTool);
+        var stored = await new SessionManager(_dir).ReadTranscriptAsync(p.Recorder!.Session, ct);
+        stored.OfType<UserMessageEntry>().Should().ContainSingle(e => e.Outcome != null).Which.Outcome!.Status.Should().Be("not_run");
     }
 
     // The rules can change between the question and its answer (a restart with new rules, an "always allow" given elsewhere):

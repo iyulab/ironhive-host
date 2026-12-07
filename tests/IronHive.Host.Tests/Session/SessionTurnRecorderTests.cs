@@ -1,4 +1,5 @@
 using IronHive.Agent.Loop;
+using IronHive.Agent.Mode;
 using IronHive.Host.Session;
 using Microsoft.Extensions.AI;
 
@@ -103,6 +104,33 @@ public class SessionTurnRecorderTests : IDisposable
         var history = await sessions.RestoreContextAsync(session, ct);
         Assert.Single(history, m => m.Contents.OfType<FunctionCallContent>().Any(c => c.CallId == "c1"));
         Assert.Single(history, m => m.Contents.OfType<FunctionResultContent>().Any(r => r.CallId == "c1"));
+    }
+
+    [Fact]
+    public async Task ACallTheGateRefused_IsStoredWithItsRefusal()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var sessions = new SessionManager(_dir);
+        var session = await sessions.OpenSessionAsync("refused-1", "/proj", "m", ct);
+        var recorder = new SessionTurnRecorder(sessions, session);
+        var denied = new AgentResponseChunk
+        {
+            ToolResult = new ToolCallResult
+            {
+                CallId = "c1",
+                ToolName = "shell",
+                Arguments = "{}",
+                Result = "denied",
+                Success = false,
+                RefusalKind = ToolCallRefusalKind.Denied,
+            },
+        };
+
+        await Drain(recorder.RecordAsync("run it", Turn(denied, Tool("c2", "list_directory", "{}", "a.txt")), ct));
+
+        var results = (await sessions.ReadTranscriptAsync(session, ct)).OfType<ToolResultEntry>().ToList();
+        Assert.Equal("denied", results.Single(r => r.ToolUseId == "c1").Refusal);
+        Assert.Null(results.Single(r => r.ToolUseId == "c2").Refusal);
     }
 
     private static async Task Drain(IAsyncEnumerable<AgentResponseChunk> chunks)

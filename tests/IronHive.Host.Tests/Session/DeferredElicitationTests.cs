@@ -511,7 +511,7 @@ public sealed class DeferredElicitationTests : IDisposable
     public async Task ADeferredApprovalsCall_ThatIsReleased_ReadsAwaitingInput_UnderTheModelsCallId()
     {
         var ct = WithTimeout();
-        var p = await StartAsync(TimeSpan.FromMinutes(5), recorded: false, ct);
+        var p = await StartAsync(TimeSpan.FromMinutes(5), recorded: true, ct);
         var answers = new List<AwaitingInputAnswer>();
         var events = new List<ServerEvent>();
         using var attached = p.Bridge.Attach(
@@ -538,10 +538,13 @@ public sealed class DeferredElicitationTests : IDisposable
         var chunks = new List<AgentResponseChunk>();
         await foreach (var chunk in IronHive.Host.Session.DeferredApprovalTurn.RunAsync(
             p.Loop, new DeferredApproval(approval, new HitlResponseRequest(true, Id: "approval-1"), Expired: false),
-            p.Bridge, null, p.Tools, p.Pipeline, ct))
+            p.Bridge, p.Recorder, p.Tools, p.Pipeline, ct))
         {
             chunks.Add(chunk);
         }
+
+        Field((await StoredEntriesAsync(p.Recorder!.Session.Id, ct)).Single(e => Field(e, "kind") == "call_outcome"), "outcome")
+            .Should().Be("awaiting_input");
 
         var result = chunks.First(c => c.ToolResult is not null).ToolResult!;
         result.CallId.Should().Be("call-d");
@@ -1729,6 +1732,90 @@ public sealed class DeferredElicitationTests : IDisposable
 
         (await sessions.GetPendingAwaitingInputsAsync(session, ct)).Should().ContainSingle("the original still waits");
         (await sessions.GetPendingAwaitingInputsAsync(fork, ct)).Should().BeEmpty("opening the fork must not ask the person again");
+    }
+
+    // What a client reads back (read_session), on the wire: the stored form must say what the live stream said
+    private async Task<List<JsonElement>> StoredEntriesAsync(string sessionId, CancellationToken ct)
+    {
+        var reader = new StoredSessionReader(new SessionManager(_dir), "/proj");
+        var page = await reader.ReadAsync(new ReadSessionRequest(sessionId), ct);
+        return [.. JsonSerializer.SerializeToElement(page, JsonOpts).GetProperty("entries").EnumerateArray()];
+    }
+
+    private static string? Field(JsonElement entry, string name) =>
+        entry.EnumerateObject().FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)).Value is { ValueKind: JsonValueKind.String } value
+            ? value.GetString()
+            : null;
+
+    [Fact]
+    public async Task AStoredReleasedCall_ReadsAsAReleaseNotAFailure_AndItsOutcomeAsTheEnginesOwnEntry()
+    {
+        var ct = WithTimeout();
+        var p = await StartAsync(TimeSpan.FromMinutes(5), recorded: true, ct);
+        var input = new LineInput();
+        var output = new LineOutput();
+        var run = Runner(p).RunAsync(input, output, ct);
+        var seen = new List<ServerEvent>();
+
+        input.Enqueue("""{"type":"user_message","content":"connect: the bank"}""");
+        var question = await NextAsync<ElicitationRequestEvent>(output, seen, ct);
+        await NextAsync<TurnEndEvent>(output, seen, ct);
+        input.Enqueue(Send(new ElicitationResponseRequest(ElicitationActions.Accept, question.Id)));
+        await NextAsync<ToolEndEvent>(output, seen, ct);
+        await NextAsync<TurnEndEvent>(output, seen, ct);
+        input.Complete();
+        await run;
+
+        var entries = await StoredEntriesAsync(p.Recorder!.Session.Id, ct);
+
+        var placeholder = entries.Should().ContainSingle(e => Field(e, "kind") == "tool_result").Subject;
+        Field(placeholder, "refusal").Should().Be("awaiting_input");
+        var note = entries.Should().ContainSingle(e => Field(e, "kind") == "call_outcome").Subject;
+        Field(note, "call_id").Should().Be("call-1", "the wire name, as on tool_start");
+        Field(note, "tool").Should().Be("connect_account");
+        Field(note, "outcome").Should().Be("finished");
+        Field(note, "text").Should().StartWith("[Input outcome]");
+        entries.Where(e => Field(e, "kind") == "user").Should().ContainSingle("only the person's own message is theirs")
+            .Which.ToString().Should().Contain("connect: the bank");
+    }
+
+    [Theory]
+    [InlineData("answered", "finished")]
+    [InlineData("cancelled_mid_send", "unconfirmed")]
+    [InlineData("send_failed", "unconfirmed")]
+    [InlineData("server_refused", "failed")]
+    [InlineData("expired", "not_run")]
+    [InlineData("denied", "not_run")]
+    public async Task AStoredOutcome_SaysWhatBecameOfTheCall(string how, string outcome)
+    {
+        var ct = WithTimeout();
+        var p = await StartAsync(TimeSpan.FromMinutes(5), recorded: true, ct);
+        using var turn = new CancellationTokenSource();
+        p.Plugins.CancelOnReissue = how == "cancelled_mid_send" ? turn : null;
+        p.Plugins.ThrowOnReissue = how == "send_failed";
+        p.Plugins.RefuseWith = how == "server_refused" ? "the request state has expired" : null;
+        IToolCallPolicy? policy = null;
+        if (how == "denied")
+        {
+            policy = Substitute.For<IToolCallPolicy>();
+            policy.Evaluate(Arg.Any<string>(), Arg.Any<IDictionary<string, object?>?>())
+                .Returns(new RiskAssessment { Verdict = IronHive.Agent.Permissions.PermissionAction.Deny });
+        }
+
+        var entry = new McpAwaitingInput(
+            "conn", "connect_account", new Dictionary<string, object?> { ["what"] = "x" }, "s",
+            new Dictionary<string, ElicitRequestParams> { ["r1"] = Question() }, "call-1");
+        var wait = new AwaitingInputWait("req-1", DateTimeOffset.UtcNow, entry, "r1");
+
+        await foreach (var _ in IronHive.Host.Session.AwaitingInputTurn.RunAsync(
+            p.Loop, new AwaitingInputAnswer(wait, ElicitationActions.Accept, Expired: how == "expired"), p.Bridge, p.Plugins.Manager,
+            p.Recorder, policy: policy, cancellationToken: turn.Token))
+        {
+            break;
+        }
+
+        var note = (await StoredEntriesAsync(p.Recorder!.Session.Id, ct)).Should().ContainSingle(e => Field(e, "kind") == "call_outcome").Subject;
+        Field(note, "outcome").Should().Be(outcome);
     }
 
     [Fact]

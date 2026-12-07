@@ -102,6 +102,32 @@ public record UserMessageEntry : TranscriptEntry
     /// </summary>
     [JsonPropertyName("content")]
     public required string Content { get; init; }
+
+    /// <summary>
+    /// Set when the engine wrote the message, not the person: the note that tells the model what became of a released or
+    /// deferred call. The model reads it as a user message either way.
+    /// </summary>
+    [JsonPropertyName("outcome")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CallOutcome? Outcome { get; init; }
+}
+
+/// <summary>
+/// What became of a tool call whose turn went on without it.
+/// </summary>
+public record CallOutcome
+{
+    /// <summary>The call (its <see cref="ToolUseEntry.ToolUseId"/>).</summary>
+    [JsonPropertyName("call_id")]
+    public required string CallId { get; init; }
+
+    /// <summary>The tool name.</summary>
+    [JsonPropertyName("tool")]
+    public required string Tool { get; init; }
+
+    /// <summary>One of <see cref="IronHive.Host.Protocol.CallOutcomeCodes"/>.</summary>
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
 }
 
 /// <summary>
@@ -162,6 +188,14 @@ public record ToolResultEntry : TranscriptEntry
     /// </summary>
     [JsonPropertyName("is_error")]
     public bool IsError { get; init; }
+
+    /// <summary>
+    /// Why the call has no ordinary result, as the live <c>tool_end</c> says it
+    /// (<see cref="IronHive.Host.Protocol.ToolRefusalCodes"/>); null when the tool ran.
+    /// </summary>
+    [JsonPropertyName("refusal")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Refusal { get; init; }
 }
 
 /// <summary>

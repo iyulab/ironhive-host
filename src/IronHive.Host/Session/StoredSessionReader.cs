@@ -104,10 +104,13 @@ public sealed class StoredSessionReader
     // Only what a conversation view shows: bookkeeping entries (start, end, resume, approval waits) are not part of it.
     private static SessionEntryItem? ToItem(TranscriptEntry entry) => entry switch
     {
+        UserMessageEntry { Outcome: { } outcome } note =>
+            new SessionEntryItem("call_outcome", note.Content, Tool: outcome.Tool, CallId: outcome.CallId, Outcome: outcome.Status),
         UserMessageEntry user => new SessionEntryItem("user", user.Content),
         AssistantMessageEntry assistant => new SessionEntryItem("assistant", assistant.Content),
         ToolUseEntry use => new SessionEntryItem("tool_use", Tool: use.Tool, Input: ToJson(use.Input), CallId: use.ToolUseId),
-        ToolResultEntry result => new SessionEntryItem("tool_result", result.Output, CallId: result.ToolUseId, IsError: result.IsError),
+        ToolResultEntry result => new SessionEntryItem(
+            "tool_result", result.Output, CallId: result.ToolUseId, IsError: result.IsError, Refusal: result.Refusal),
         _ => null,
     };
 

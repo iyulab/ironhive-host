@@ -186,6 +186,18 @@ public class SessionManager : ISessionManager
     }
 
     /// <inheritdoc />
+    public async Task SaveCallOutcomeAsync(Session session, string content, CallOutcome outcome, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(outcome);
+        await AppendEntryAsync(session.TranscriptPath, new UserMessageEntry
+        {
+            Timestamp = DateTimeOffset.UtcNow,
+            Content = content,
+            Outcome = outcome
+        });
+    }
+
+    /// <inheritdoc />
     public async Task SaveAssistantMessageAsync(Session session, string content, CancellationToken cancellationToken = default)
     {
         var entry = new AssistantMessageEntry
@@ -210,14 +222,16 @@ public class SessionManager : ISessionManager
     }
 
     /// <inheritdoc />
-    public async Task SaveToolResultAsync(Session session, string toolUseId, string output, bool isError = false, CancellationToken cancellationToken = default)
+    public async Task SaveToolResultAsync(
+        Session session, string toolUseId, string output, bool isError = false, string? refusal = null, CancellationToken cancellationToken = default)
     {
         var entry = new ToolResultEntry
         {
             Timestamp = DateTimeOffset.UtcNow,
             ToolUseId = toolUseId,
             Output = output,
-            IsError = isError
+            IsError = isError,
+            Refusal = refusal
         };
         await AppendEntryAsync(session.TranscriptPath, entry);
     }

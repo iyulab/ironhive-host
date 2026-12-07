@@ -157,7 +157,7 @@ public sealed class HostToolTurns
         }
 
         var byId = results.ToDictionary(r => r.CallId, StringComparer.Ordinal);
-        await AppendResultsAsync(waiting.Calls.Select(c => (c.CallId, byId[c.CallId].Output, byId[c.CallId].IsError, true)).ToList(), cancellationToken);
+        await AppendResultsAsync(waiting.Calls.Select(c => (c.CallId, byId[c.CallId].Output, byId[c.CallId].IsError, true)).ToList(), refusal: null, cancellationToken);
 
         await foreach (var evt in Rounds(() => Continue(waiting.Options, cancellationToken), waiting.Options, waiting.HostToolNames, cancellationToken))
         {
@@ -186,7 +186,7 @@ public sealed class HostToolTurns
             yield break;
         }
 
-        await AppendResultsAsync([.. waiting.Calls.Select(c => (c.CallId, reason, true, true))], cancellationToken);
+        await AppendResultsAsync([.. waiting.Calls.Select(c => (c.CallId, reason, true, true))], refusal: null, cancellationToken);
         foreach (var call in waiting.Calls)
         {
             yield return new ToolEndEvent(call.Tool, false, reason, call.CallId);
@@ -251,7 +251,7 @@ public sealed class HostToolTurns
                     closed.Add((call.CallId, MixedRoundText, true, true));
                 }
 
-                await AppendResultsAsync(closed, cancellationToken);
+                await AppendResultsAsync(closed, ToolRefusalCodes.MixedRound, cancellationToken);
                 foreach (var call in pending)
                 {
                     yield return new ToolEndEvent(call.Tool, false, MixedRoundText, call.CallId) { Refusal = ToolRefusalCodes.MixedRound };
@@ -305,7 +305,8 @@ public sealed class HostToolTurns
 
     // The results go into the history as one tool message and into the session, in the order the model called them; a
     // failure carries an exception so providers with an error flag set it (the text the model reads is the result).
-    private async Task AppendResultsAsync(IReadOnlyList<(string CallId, string Output, bool IsError, bool Record)> results, CancellationToken cancellationToken)
+    private async Task AppendResultsAsync(IReadOnlyList<(string CallId, string Output, bool IsError, bool Record)> results,
+        string? refusal, CancellationToken cancellationToken)
     {
         var message = new ChatMessage(ChatRole.Tool, [.. results.Select(r => (AIContent)new FunctionResultContent(r.CallId, r.Output)
         {
@@ -321,7 +322,7 @@ public sealed class HostToolTurns
             {
                 if (record)
                 {
-                    await _recorder.WriteHostResultAsync(callId, output, isError, cancellationToken);
+                    await _recorder.WriteHostResultAsync(callId, output, isError, refusal, cancellationToken);
                 }
             }
         }

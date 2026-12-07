@@ -109,7 +109,22 @@ public sealed class SessionTurnRecorder : IApprovalWaitLog, IAwaitingInputLog
 
     // The message that tells the model what became of a released call, written before the turn that carries it to the model:
     // not cancellable, since the call's wait is already closed on record
-    internal Task WriteOutcomeNoteAsync(string note) => _sessions.SaveUserMessageAsync(Session, note, CancellationToken.None);
+    internal Task WriteOutcomeNoteAsync(string note, CallOutcome outcome) =>
+        _sessions.SaveCallOutcomeAsync(Session, note, outcome, CancellationToken.None);
+
+    // RecordAsync for a turn the engine's own note opens (a deferred approval's outcome): the note is stored as one
+    internal async IAsyncEnumerable<AgentResponseChunk> RecordOutcomeAsync(
+        string note,
+        CallOutcome outcome,
+        IAsyncEnumerable<AgentResponseChunk> chunks,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        await _sessions.SaveCallOutcomeAsync(Session, note, outcome, cancellationToken);
+        await foreach (var chunk in RecordTurnAsync(chunks, cancellationToken))
+        {
+            yield return chunk;
+        }
+    }
 
     /// <summary>
     /// The tools the client declared for the turn being recorded (<see cref="HostToolTurns"/> sets it before each turn). A call to
@@ -122,10 +137,11 @@ public sealed class SessionTurnRecorder : IApprovalWaitLog, IAwaitingInputLog
     /// Writes the result a client gave for a call it runs itself (<see cref="HostToolTurns"/>), or the failure the host
     /// closed the call with, before the turn continues - so the stored conversation has an answer for every call.
     /// </summary>
-    public Task WriteHostResultAsync(string callId, string output, bool isError, CancellationToken cancellationToken = default)
+    public Task WriteHostResultAsync(
+        string callId, string output, bool isError, string? refusal = null, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(callId);
-        return _sessions.SaveToolResultAsync(Session, callId, output, isError, cancellationToken);
+        return _sessions.SaveToolResultAsync(Session, callId, output, isError, refusal, cancellationToken);
     }
 
     /// <summary>
@@ -133,10 +149,10 @@ public sealed class SessionTurnRecorder : IApprovalWaitLog, IAwaitingInputLog
     /// turn writes before it continues.
     /// </summary>
     public async Task WriteResumedResultAsync(
-        ApprovalWaitEntry wait, string output, bool isError, CancellationToken cancellationToken = default)
+        ApprovalWaitEntry wait, string output, bool isError, string? refusal = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(wait);
-        await _sessions.SaveToolResultAsync(Session, wait.ToolUseId, output, isError, cancellationToken);
+        await _sessions.SaveToolResultAsync(Session, wait.ToolUseId, output, isError, refusal, cancellationToken);
         await _sessions.SaveApprovalClosedAsync(Session, wait.RequestId, CancellationToken.None);
         lock (_state)
         {
@@ -151,7 +167,8 @@ public sealed class SessionTurnRecorder : IApprovalWaitLog, IAwaitingInputLog
     public Task WriteDeferredResultAsync(ApprovalWaitEntry wait, string output, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(wait);
-        return _sessions.SaveToolResultAsync(Session, wait.ToolUseId, output, isError: true, cancellationToken);
+        return _sessions.SaveToolResultAsync(
+            Session, wait.ToolUseId, output, isError: true, ToolRefusalCodes.AwaitingApproval, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -370,6 +387,10 @@ public sealed class SessionTurnRecorder : IApprovalWaitLog, IAwaitingInputLog
             waitingForInput = _awaitingCalls.ContainsValue(toolUseId);
         }
 
-        await _sessions.SaveToolResultAsync(Session, toolUseId, call.Result, call.Success == false || waitingForInput, cancellationToken);
+        var refusal = waitingForInput
+            ? ToolRefusalCodes.AwaitingInput
+            : call.RefusalKind is { } kind ? AgentResponseMapper.WireName(kind) : null;
+        await _sessions.SaveToolResultAsync(
+            Session, toolUseId, call.Result, call.Success == false || waitingForInput, refusal, cancellationToken);
     }
 }
