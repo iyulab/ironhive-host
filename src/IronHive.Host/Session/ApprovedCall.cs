@@ -39,7 +39,13 @@ internal static class ApprovedCall
         try
         {
             object? result;
-            if (pipeline is not null)
+            if (!answer.Approved)
+            {
+                // Not given to the pipeline: its gate asks only when the rules still say to ask, so a call they now allow
+                // would run against the person's "no" (or with no answer at all)
+                result = new ToolCallRefusal(ToolCallRefusalKind.Rejected, answer.Reason ?? "the operator declined");
+            }
+            else if (pipeline is not null)
             {
                 // The gate asks the bridge as in a live turn and gets the answer the client gave to the re-offered request
                 using var known = bridge.Preanswer(wait.ToolUseId, answer);
@@ -48,7 +54,7 @@ internal static class ApprovedCall
                 using var live = LiveInvocation.Enter(context);
                 result = await pipeline.InvokeAsync(context, cancellationToken);
             }
-            else if (answer.Approved)
+            else
             {
                 var approved = answer.ModifiedArguments is { Count: > 0 } edited
                     ? edited.ToDictionary(kv => kv.Key, kv => (object?)kv.Value, StringComparer.Ordinal)
@@ -56,10 +62,6 @@ internal static class ApprovedCall
                 context.Arguments = new AIFunctionArguments(approved);
                 using var live = LiveInvocation.Enter(context);
                 result = await function.InvokeAsync(context.Arguments, cancellationToken);
-            }
-            else
-            {
-                result = new ToolCallRefusal(ToolCallRefusalKind.Rejected, answer.Reason ?? "the operator declined");
             }
 
             // The call may have been released while the server's question to the person was open: what came back is then a

@@ -226,6 +226,42 @@ public sealed class DeferredApprovalTests : IDisposable
         restarted.Pending.Should().BeEmpty("the answer settled the request");
     }
 
+    // The rules can change between the question and its answer (a restart with new rules, an "always allow" given elsewhere):
+    // a "no" - or no answer at all - still must not run the call
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ARejectedOrExpiredApproval_DoesNotRunTheCall_EvenWhenTheRulesNowAllowIt(bool expired)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var p = await StartAsync(TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(5), recorded: false, ct);
+        var allows = Substitute.For<IToolCallPolicy>();
+        allows.Evaluate(Arg.Any<string>(), Arg.Any<IDictionary<string, object?>?>())
+            .Returns(new RiskAssessment { Verdict = IronHive.Agent.Permissions.PermissionAction.Allow });
+        var pipeline = HostChatPipeline.CreateToolInvocationPipeline(allows, p.Bridge, loggerFactory: null);
+        var wait = new ApprovalWaitEntry
+        {
+            Timestamp = DateTimeOffset.UtcNow,
+            RequestId = "approval-1",
+            ToolUseId = "call-r",
+            Tool = "write_note",
+            Arguments = JsonSerializer.SerializeToElement(new { text = "x" }),
+        };
+
+        var chunks = new List<AgentResponseChunk>();
+        await foreach (var chunk in DeferredApprovalTurn.RunAsync(
+            p.Loop, new DeferredApproval(wait, new HitlResponseRequest(false, "not now", "approval-1"), expired),
+            p.Bridge, null, p.Tools, pipeline, ct))
+        {
+            chunks.Add(chunk);
+        }
+
+        _written.Should().BeEmpty("the person did not approve it");
+        var result = chunks.First(c => c.ToolResult is not null).ToolResult!;
+        result.RefusalKind.Should().Be(IronHive.Agent.Mode.ToolCallRefusalKind.Rejected);
+        result.Success.Should().BeFalse();
+    }
+
     [Fact]
     public async Task ADeferredWait_Expires_FromItsFirstSend_AsOneRejectionTurn()
     {
@@ -291,6 +327,9 @@ public sealed class DeferredApprovalTests : IDisposable
 
         _written.Should().Equal("buy milk");
         second.Model.DanglingCalls.Should().BeEmpty("the restored history carries the awaiting result");
+
+        var third = await StartAsync(TimeSpan.FromMilliseconds(200), TimeSpan.FromMinutes(5), recorded: true, ct);
+        third.Pending.Should().BeEmpty("the answered request is closed on record, so it is never offered - and run - again");
     }
 
     [Fact]

@@ -225,16 +225,14 @@ public sealed class SessionTurnRecorder : IApprovalWaitLog, IAwaitingInputLog
     /// <inheritdoc />
     async Task IApprovalWaitLog.SettledAsync(string requestId, CancellationToken cancellationToken)
     {
-        bool open;
         lock (_state)
         {
-            open = _openWaits.Remove(requestId);
+            _openWaits.Remove(requestId);
         }
 
-        if (open)
-        {
-            await _sessions.SaveApprovalClosedAsync(Session, requestId, cancellationToken);
-        }
+        // Written whether or not this recorder wrote the wait: a request restored from a previous process was not, and one
+        // left open on record is offered - and, if approved, run - again by the next one
+        await _sessions.SaveApprovalClosedAsync(Session, requestId, cancellationToken);
     }
 
     private async IAsyncEnumerable<AgentResponseChunk> RecordTurnAsync(
