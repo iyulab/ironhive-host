@@ -96,7 +96,7 @@ public sealed class DeferredApprovalTests : IDisposable
         public required Model Model { get; init; }
     }
 
-    private async Task<Process> StartAsync(TimeSpan? deferAfter, TimeSpan timeout, bool recorded, CancellationToken ct)
+    private async Task<Process> StartAsync(TimeSpan? deferAfter, TimeSpan timeout, bool recorded, CancellationToken ct, AITool? writeNote = null)
     {
         var bridge = new HitlBridge(timeout, deferAfter: deferAfter);
         var policy = Substitute.For<IToolCallPolicy>();
@@ -105,7 +105,7 @@ public sealed class DeferredApprovalTests : IDisposable
         var pipeline = HostChatPipeline.CreateToolInvocationPipeline(policy, bridge, loggerFactory: null);
         var model = new Model();
         var client = HostChatPipeline.Decorate(model, new ChatBehaviorConfig(), pipeline);
-        var tools = new List<AITool> { AIFunctionFactory.Create((string text) => { lock (_written) { _written.Add(text); } return "saved " + text; }, "write_note") };
+        var tools = new List<AITool> { writeNote ?? AIFunctionFactory.Create((string text) => { lock (_written) { _written.Add(text); } return "saved " + text; }, "write_note") };
         IAgentLoop loop = new AgentLoop(client, new AgentOptions { Tools = tools });
 
         SessionTurnRecorder? recorder = null;
@@ -514,6 +514,94 @@ public sealed class DeferredApprovalTests : IDisposable
         await run.Should().ThrowAsync<IOException>();
         _written.Should().BeEmpty();
         p.Bridge.Resolve(new HitlResponseRequest(true, Id: "approval-1")).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ACancelThatLandsAfterTheModelsTurn_DoesNotEndTheTurnASecondTime()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var p = await StartAsync(TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(5), recorded: false, ct);
+        var loop = Substitute.For<IAgentLoop>();
+        loop.RunStreamingAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ => OneText("Noted."));
+        using var turn = new CancellationTokenSource();
+        var texts = new List<string>();
+
+        await foreach (var chunk in DeferredApprovalTurn.RunAsync(loop, Approved(Wait()), p.Bridge, null, p.Tools, p.Pipeline, turn.Token))
+        {
+            if (chunk.TextDelta is { } text)
+            {
+                texts.Add(text);
+                await turn.CancelAsync();
+            }
+        }
+
+        texts.Should().Equal("Noted.");
+        _written.Should().ContainSingle("the approved call had run");
+
+        static async IAsyncEnumerable<AgentResponseChunk> OneText(string text)
+        {
+            await Task.Yield();
+            yield return new AgentResponseChunk { TextDelta = text };
+        }
+    }
+
+    [Fact]
+    public async Task ACancelWhileTheApprovedCallRuns_EndsTheServerTurnAsCancelled_AfterTheCallsResult()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tool = AIFunctionFactory.Create(
+            async (string text, CancellationToken token) =>
+            {
+                started.TrySetResult();
+                await Task.Delay(System.Threading.Timeout.InfiniteTimeSpan, token);
+                return text;
+            },
+            "write_note");
+        var p = await StartAsync(TimeSpan.FromMilliseconds(50), TimeSpan.FromMinutes(5), recorded: true, ct, tool);
+        var input = new LineInput();
+        var output = new LineOutput();
+        var seen = new List<ServerEvent>();
+        var running = Runner(p).RunAsync(input, output, ct);
+
+        input.Enqueue(Send(new UserMessageRequest("note: x")));
+        var request = await NextAsync<HitlRequestEvent>(output, seen, ct);
+        await NextAsync<TurnEndEvent>(output, seen, ct);
+        input.Enqueue(Send(new HitlResponseRequest(true, Id: request.Id)));
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        seen.Clear();
+        input.Enqueue(Send(new CancelRequest()));
+        var end = await NextAsync<TurnEndEvent>(output, seen, ct);
+
+        end.StopReason.Should().Be(StopReasons.Cancelled);
+        seen.OfType<ToolEndEvent>().Should().ContainSingle("the client learns what became of the call");
+        (await StoredOutcomeAsync(p, ct))!.Outcome!.Status.Should().Be("unconfirmed");
+
+        input.Complete();
+        await running;
+    }
+
+    // The request is sent again without waiting for the send: if that send fails, the wait must still run out
+    [Fact]
+    public async Task AReopenedWaitWhoseResendFails_StillExpires()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var p = await StartAsync(TimeSpan.FromMinutes(5), TimeSpan.FromSeconds(1), recorded: false, ct);
+        var expired = new TaskCompletionSource<DeferredApproval>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var attached = p.Bridge.Attach((_, _) => Task.FromException(new IOException("client gone")), answer => expired.TrySetResult(answer));
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        var act = async () =>
+        {
+            await foreach (var _ in DeferredApprovalTurn.RunAsync(p.Loop, Approved(Wait()), p.Bridge, null, p.Tools, p.Pipeline, cancelled.Token))
+            {
+            }
+        };
+        await act.Should().ThrowAsync<OperationCanceledException>();
+
+        (await expired.Task.WaitAsync(TimeSpan.FromSeconds(10), ct)).Expired.Should().BeTrue();
+        _written.Should().BeEmpty();
     }
 
     [Fact]

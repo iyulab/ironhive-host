@@ -532,8 +532,9 @@ public sealed partial class HitlBridge : IHumanApprovalService, IMcpElicitationH
                 continue;
             }
 
-            await publish(ToEvent(deferred.Wait), cancellationToken);
+            // Before the send: a send that fails (a re-send nobody awaits) must not leave a wait that never runs out
             deferred.StartExpiry(remaining, () => Expire(deferred.Wait.RequestId));
+            await publish(ToEvent(deferred.Wait), cancellationToken);
         }
 
         await ReofferAwaitingInputAsync(publish, cancellationToken);
