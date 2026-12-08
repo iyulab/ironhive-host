@@ -257,7 +257,7 @@ jobs:
 
       - name: Pack
         # Solution-unit pack (unified-version family): packs IronHive.Host (SDK) + IronHive.Host.Protocol
-        # + IronHive.Cli (tool) together at the same version so the dependency closure (Host -> Protocol)
+        # + IronHive.Host.Turns + IronHive.Cli (tool) together at the same version so the dependency closure (Host -> Turns -> Protocol)
         # is complete. Test projects are IsPackable=false and excluded.
         run: dotnet pack IronHive.Host.slnx --configuration Release --output ./nupkg
 

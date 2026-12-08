@@ -1,7 +1,6 @@
 using System.Runtime.CompilerServices;
 using IronHive.Agent.Loop;
 using IronHive.Host.Protocol;
-using IronHive.Host.Session;
 using Microsoft.Extensions.AI;
 
 namespace IronHive.Host.Server;
@@ -35,7 +34,7 @@ public sealed class HostToolTurns
 
     private readonly IAgentLoop _loop;
     private readonly Func<IAsyncEnumerable<AgentResponseChunk>, CancellationToken, IAsyncEnumerable<ServerEvent>> _toEvents;
-    private readonly SessionTurnRecorder? _recorder;
+    private readonly ITurnRecorder? _recorder;
     // Turns run one at a time, but a cancel is handled on the reader loop while a queued tool_result may be starting: both
     // read and clear this, so the wait is TAKEN atomically (Interlocked) and the loser reports nothing pending.
     private Waiting? _waiting;
@@ -49,7 +48,7 @@ public sealed class HostToolTurns
     public HostToolTurns(
         IAgentLoop loop,
         Func<IAsyncEnumerable<AgentResponseChunk>, CancellationToken, IAsyncEnumerable<ServerEvent>> toEvents,
-        SessionTurnRecorder? recorder = null)
+        ITurnRecorder? recorder = null)
     {
         ArgumentNullException.ThrowIfNull(loop);
         ArgumentNullException.ThrowIfNull(toEvents);

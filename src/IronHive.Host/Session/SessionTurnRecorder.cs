@@ -22,7 +22,7 @@ namespace IronHive.Host.Session;
 /// As the <see cref="HitlBridge.AwaitingLog"/> it also writes each MCP call released while its server's question was
 /// unanswered (<see cref="AwaitingInputEntry"/>) and closes it with an <see cref="ApprovalClosedEntry"/> when settled.
 /// </remarks>
-public sealed class SessionTurnRecorder : IApprovalWaitLog, IAwaitingInputLog
+public sealed class SessionTurnRecorder : ITurnRecorder, IApprovalWaitLog, IAwaitingInputLog
 {
     /// <summary>
     /// Appended to the assistant text of a turn that did not finish.

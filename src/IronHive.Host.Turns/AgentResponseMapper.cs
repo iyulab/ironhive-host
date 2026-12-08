@@ -41,7 +41,7 @@ public static class AgentResponseMapper
 
     /// <summary>
     /// <see cref="ToServerEvents(IAsyncEnumerable{AgentResponseChunk}, TokenMeter.ModelInfo?, IExecutionLogger?, CancellationToken)"/>
-    /// for a host that releases MCP calls to wait for the person (<see cref="HitlBridge.ElicitationDeferAfter"/>): a call
+    /// for a host that releases MCP calls to wait for the person (<c>HitlBridge.ElicitationDeferAfter</c>): a call
     /// <paramref name="awaitingInput"/> says waits for an answer is reported with <see cref="ToolRefusalCodes.AwaitingInput"/>
     /// and <see cref="ToolEndEvent.Success"/> false - the tool has not finished.
     /// </summary>
@@ -49,7 +49,7 @@ public static class AgentResponseMapper
     /// <param name="pricing">The model's catalog entry; null leaves the cost unknown.</param>
     /// <param name="logger">Records tool calls when set.</param>
     /// <param name="awaitingInput">Whether the call with this model call id is released and waits for the person's answer
-    /// (<see cref="HitlBridge.IsAwaitingInput"/>); null means none is.</param>
+    /// (<c>HitlBridge.IsAwaitingInput</c>); null means none is.</param>
     /// <param name="ct">Cancels the enumeration.</param>
     public static async IAsyncEnumerable<ServerEvent> ToServerEvents(
         this IAsyncEnumerable<AgentResponseChunk> chunks,

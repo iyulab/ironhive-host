@@ -3,6 +3,7 @@
 [![NuGet: IronHive.Host](https://img.shields.io/nuget/v/IronHive.Host.svg?label=IronHive.Host)](https://www.nuget.org/packages/IronHive.Host)
 [![NuGet: IronHive.Cli](https://img.shields.io/nuget/v/IronHive.Cli.svg?label=IronHive.Cli)](https://www.nuget.org/packages/IronHive.Cli)
 [![NuGet: IronHive.Host.Protocol](https://img.shields.io/nuget/v/IronHive.Host.Protocol.svg?label=IronHive.Host.Protocol)](https://www.nuget.org/packages/IronHive.Host.Protocol)
+[![NuGet: IronHive.Host.Turns](https://img.shields.io/nuget/v/IronHive.Host.Turns.svg?label=IronHive.Host.Turns)](https://www.nuget.org/packages/IronHive.Host.Turns)
 [![CI](https://github.com/iyulab/ironhive-host/actions/workflows/ci.yml/badge.svg)](https://github.com/iyulab/ironhive-host/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
@@ -21,6 +22,7 @@ expose a generic turn-stream rather than an application-specific wire format.
 ## Features
 
 - **Three surfaces, one core** — CLI (`ironhive`), embeddable SDK (`IronHive.Host`), and server runners (stdio or HTTP/SSE) all drive the same `IronHive.Agent` loop.
+- **The turn engine on its own** — `IronHive.Host.Turns` runs an `IAgentLoop`'s turns as protocol events (`HostToolTurns`, `TurnOptionsMapper`, `ToServerEvents`) without the host's configuration, providers and tools, for a server you write yourself. Pass an `ITurnRecorder` to store the turns. `IronHive.Host` references it.
 - **Approvals on every surface** — one tool-call policy (`IToolCallPolicy`) judges each call; an `Ask` is answered on the terminal, or — in `run --server` and by any host that passes a `HitlBridge` to its runner — by the client over the wire (`hitl_request` → `hitl_response`). See [Human approval over the wire](#human-approval-over-the-wire).
 - **MCP-native tooling** — plugs into MCP servers (memory, code execution, custom tools) instead of hardcoding a tool set. In
   server mode (`ironhive run --server`) a server that was not ready at start, or that restarts, is connected again by itself (a
@@ -1043,6 +1045,7 @@ dotnet test
 ironhive-host/
 ├── src/
 │   ├── IronHive.Host.Protocol/  # Thin turn-stream contracts (zero-dep NuGet)
+│   ├── IronHive.Host.Turns/     # Turn engine: an agent loop's turns as protocol events (NuGet)
 │   ├── IronHive.Host/           # SDK / core library (NuGet)
 │   │   ├── Config/              # Configuration classes
 │   │   ├── Extensions/          # DI helpers

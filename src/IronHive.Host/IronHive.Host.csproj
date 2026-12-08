@@ -11,6 +11,8 @@
   <ItemGroup>
     <!-- Thin turn-stream protocol contracts (zero-dep; shared with lightweight clients) -->
     <ProjectReference Include="..\IronHive.Host.Protocol\IronHive.Host.Protocol.csproj" />
+    <!-- The turn engine: turns as protocol events, shared by every server surface -->
+    <ProjectReference Include="..\IronHive.Host.Turns\IronHive.Host.Turns.csproj" />
   </ItemGroup>
 
   <ItemGroup>
