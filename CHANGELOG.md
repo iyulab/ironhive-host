@@ -5,12 +5,18 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to 0.x pre-1.0 versioning (breaking changes are expected).
 
-## Unreleased
+## 0.88.0 — 2026-12-08
 
 ### Fixed
 - **A rejected or expired approval never runs the call.** An approval answered after its turn - one a previous process left, or a deferred one - went through the permission gate again, which asks only when the rules still say to ask: if they allowed the tool by then, the call ran against the person's «no», or with no answer at all.
 - **An approval answered after a restart is closed on record.** The close was written only by the process that had sent the request, so the next start offered the same request again - approving ran the call a second time, and once it expired the session was told it had never run.
 - **Breaking** - **Permission rules in `config.yaml` hold or stop the run.** A `config.yaml` the host could not use - not YAML, a value that did not fit its setting, a file it could not open - was left out as a whole with a warning on stderr, its `permissions` section included, so the run started on the built-in rules. A `default_action` or `mcp_tools` spelled as in `permissions.yaml` was ignored the same way, and `ironhive set` on a file it could not parse replaced it with a file holding only the new key. Now such a file ends every command with its path and the reason (`run --server`: one `error` event coded `start_failed`), as a permission file does; both spellings of the permission names are read; an unknown name or action in `permissions`, a permission setting written outside it (`default_action:` at the top, `permission:`, `permissions:` indented under another section), a tag inside it, a second YAML document and a rule without a pattern are errors; `set` and `unset` neither overwrite a file they cannot read nor write one that would not load. A legacy `settings.json` that cannot be read stops the start too, instead of being passed over, and one that writes actions as words (`"deny"`) is migrated. Library: `ConfigurationManager.Load`, `GetValue`, `SetValue`, `UnsetValue` and `ListAll` throw `ConfigFileException` or `PermissionConfigException`. Under `run --server`, a failure while the host starts up is also reported as a `start_failed` event instead of console text on stdout (an argument the command line refuses is still printed as text). Migration: fix the file the message names; remove an empty `permissions:` key.
+
+### Changed
+- **Breaking** - **The file tools judge a path that goes through a link by where it leads, as well as by how it is written** (IronHive.Agent 0.91.0). A symbolic link or junction in the working folder that points out of it gave `ReadFile`, `WriteFile` and the others what lies behind it; it is outside the folder now. An external-directory rule also speaks about its folder by its real path when it names it through a link (`/tmp` on macOS). Migration: where a link is meant to lead out of the working folder, name the real folder in an external-directory rule.
+
+### Dependencies
+- Re-pinned sibling package(s) `IronHive.Agent` 0.90.0 -> 0.91.0, `IronHive.Agent.Ironbees` 0.90.0 -> 0.91.0, `IronHive.DeepResearch` 0.90.0 -> 0.91.0.
 
 ## 0.87.0 — 2026-12-07
 
