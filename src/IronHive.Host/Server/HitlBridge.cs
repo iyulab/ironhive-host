@@ -497,8 +497,9 @@ public sealed partial class HitlBridge : IHumanApprovalService, IMcpElicitationH
     }
 
     // A deferred request whose answer was taken but not used (the call did not run): it waits again and is sent again so the
-    // client knows to answer it. Its time still counts from when it was first sent; once that has run out - the answer came
-    // in time, its turn did not - it gets a whole new window, because an answered request must not end as unanswered
+    // client knows to answer it, with a whole new window: what is left of the first one may be a moment or nothing, and an
+    // answered request must not end as unanswered. In this process only - the answer is not on record, so a restarted host
+    // counts from the first send
     internal void ReopenDeferred(ApprovalWaitEntry wait)
     {
         if (Volatile.Read(ref _publish) is not { } publish)
@@ -511,8 +512,7 @@ public sealed partial class HitlBridge : IHumanApprovalService, IMcpElicitationH
         _deferred[wait.RequestId] = deferred;
 
         // Started before the send: a send that fails must not leave a wait that never runs out
-        var remaining = Timeout - (DateTimeOffset.UtcNow - wait.Timestamp);
-        deferred.StartExpiry(remaining > TimeSpan.Zero ? remaining : Timeout, () => Expire(wait.RequestId));
+        deferred.StartExpiry(Timeout, () => Expire(wait.RequestId));
         _ = ResendAsync(publish, ToEvent(wait));
     }
 

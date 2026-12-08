@@ -632,6 +632,31 @@ public sealed class DeferredApprovalTests : IDisposable
         answers.Should().ContainSingle().Which.Expired.Should().BeFalse();
     }
 
+    // Same, with a moment of the first window left: that moment is no time to answer the second request
+    [Fact]
+    public async Task AnAnsweredWaitReopenedJustBeforeItsTimeRunsOut_GetsAWholeWindow()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var p = await StartAsync(TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(5), recorded: false, ct);
+        var expired = new TaskCompletionSource<DeferredApproval>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var attached = p.Bridge.Attach((_, _) => Task.CompletedTask, answer => expired.TrySetResult(answer));
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        var nearlyOut = Wait() with { Timestamp = DateTimeOffset.UtcNow - TimeSpan.FromMinutes(5) + TimeSpan.FromMilliseconds(500) };
+
+        var run = async () =>
+        {
+            await foreach (var _ in DeferredApprovalTurn.RunAsync(p.Loop, Approved(nearlyOut), p.Bridge, null, p.Tools, p.Pipeline, cancelled.Token))
+            {
+            }
+        };
+        await run.Should().ThrowAsync<OperationCanceledException>();
+
+        await Task.WhenAny(expired.Task, Task.Delay(TimeSpan.FromSeconds(1.5), ct));
+        expired.Task.IsCompleted.Should().BeFalse("an answered request does not turn into «no answer came»");
+        p.Bridge.Resolve(new HitlResponseRequest(true, Id: "approval-1")).Should().BeTrue();
+    }
+
     [Fact]
     public async Task ADeferredWait_Expires_FromItsFirstSend_AsOneRejectionTurn()
     {
