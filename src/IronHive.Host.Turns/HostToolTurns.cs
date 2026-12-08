@@ -64,8 +64,6 @@ public sealed class HostToolTurns
 
     private sealed record Waiting(ChatOptions? Options, IReadOnlySet<string> HostToolNames, IReadOnlyList<PendingCall> Calls);
 
-    private sealed class HostToolFailedException(string message) : Exception(message);
-
     /// <summary>
     /// Runs a user turn. While a turn waits for host tools the message is refused
     /// (<see cref="ErrorCodes.HostToolsPending"/>) and the wait stays; a declaration the server cannot honour throws

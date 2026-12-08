@@ -23,7 +23,8 @@ public class TurnEnginePackageTests
     }
 
     /// <summary>Public types the host never had: nothing compiled against the host can look for them there.</summary>
-    private static readonly Type[] NewInTheEngine = [typeof(ITurnRecorder), typeof(TurnFailures), typeof(TurnEndBuilder), typeof(TurnWireNames)];
+    private static readonly Type[] NewInTheEngine =
+        [typeof(ITurnRecorder), typeof(TurnFailures), typeof(TurnEndBuilder), typeof(TurnWireNames), typeof(ClientHistory), typeof(ClientHistoryLimits), typeof(InvalidClientHistoryException)];
 
     [Fact]
     public void EveryTypeThatMovedToTheEngine_IsStillFoundThroughTheHost()

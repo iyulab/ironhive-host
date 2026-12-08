@@ -104,6 +104,46 @@ public record HostToolResult(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsError = false);
 
 /// <summary>
+/// One message of a conversation the client holds and sends with every turn, for a server that keeps no history of its own.
+/// The server treats it as untrusted input: it reads text, calls and results only, takes no system content from it, and runs
+/// none of the calls it names - a call there is something the model already asked for, answered or answered by this request.
+/// </summary>
+/// <param name="Role">One of <see cref="HistoryRoles"/>.</param>
+/// <param name="Text">What the person wrote (<see cref="HistoryRoles.User"/>) or the model answered
+/// (<see cref="HistoryRoles.Assistant"/>).</param>
+/// <param name="Calls">The tools the model called in this message (<see cref="HistoryRoles.Assistant"/> only).</param>
+/// <param name="Results">The results of the previous assistant message's calls (<see cref="HistoryRoles.Tool"/> only), the
+/// same records a <see cref="ToolResultRequest"/> carries.</param>
+/// <remarks>The model's reasoning is not carried: a turn read back from a client starts without it.</remarks>
+public record HistoryMessage(
+    string Role,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Text = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<HistoryCall>? Calls = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<HostToolResult>? Results = null);
+
+/// <summary>A tool call the model made, as a client-held conversation carries it (<see cref="HistoryMessage.Calls"/>).</summary>
+/// <param name="CallId">The call's id; a <see cref="HostToolResult"/> answers it by this id.</param>
+/// <param name="Tool">The tool's name.</param>
+/// <param name="Input">The arguments, a JSON object; omitted when the call took none.</param>
+public record HistoryCall(
+    string CallId,
+    string Tool,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? Input = null);
+
+/// <summary>The roles a <see cref="HistoryMessage"/> may take. There is no system role: the server supplies its own.</summary>
+public static class HistoryRoles
+{
+    /// <summary>A message from the person.</summary>
+    public const string User = "user";
+
+    /// <summary>A message from the model: its text, its tool calls, or both.</summary>
+    public const string Assistant = "assistant";
+
+    /// <summary>The results of the previous assistant message's calls.</summary>
+    public const string Tool = "tool";
+}
+
+/// <summary>
 /// A client's answer to a <see cref="HitlRequestEvent"/>.
 /// </summary>
 /// <param name="Approved">Run the call.</param>
@@ -639,6 +679,13 @@ public static class ErrorCodes
     /// carry, a repeated name, or a declaration past the server's bounds. The turn did not start.
     /// </summary>
     public const string InvalidHostTools = "invalid_host_tools";
+
+    /// <summary>
+    /// A conversation the client holds (<see cref="HistoryMessage"/>) was refused: a role other than user, assistant and tool;
+    /// a call without exactly one result, or a result without its call; calls left open that the request does not answer
+    /// exactly; or a bound passed. The turn did not start, and nothing in the history ran.
+    /// </summary>
+    public const string InvalidHistory = "invalid_history";
 }
 
 /// <summary>

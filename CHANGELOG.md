@@ -7,6 +7,9 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
 
 ## Unreleased
 
+### Added
+- **A server that keeps no history can take the conversation from the client: `ClientHistory`** (IronHive.Host.Turns). A page sends the conversation with every turn as `HistoryMessage` records (IronHive.Host.Protocol: `role` `user` · `assistant` · `tool`, `text`, `calls`, `results`). `ClientHistory.ToChatMessages` refuses what the agent must not read - a role other than those three, a call without exactly one result in the tool messages right after it, a result without its call, a repeated call id, arguments that are not a JSON object, more than `ClientHistoryLimits` allows - with `InvalidClientHistoryException` (error code `invalid_history`), and takes this request's results as the answer to the calls left open, by the same rule as `tool_result` - and only for calls of the tools the client declares this turn (`answerableTools`), so a client never supplies the result of a tool the server runs. The messages it returns never end on an open call, so no call found in a client's history is run. `ClientHistory.FromChatMessages` writes the grown conversation back, without system messages and the model's reasoning. `HostToolTurns.ResumeAsync` goes on with such a turn on a fresh engine, by the same rules as a `tool_result`.
+
 ### Dependencies
 - Re-pinned sibling package(s) `Cronex.Net` 0.8.0 -> 0.8.1, `Cronex.Net.Hosting` 0.8.0 -> 0.8.1, `IronHive.Abstractions` 0.83.0 -> 0.84.1, `IronHive.Agent` 0.92.0 -> 0.93.0, `IronHive.Agent.Ironbees` 0.92.0 -> 0.93.0, `IronHive.Core` 0.83.0 -> 0.84.1, `IronHive.DeepResearch` 0.92.0 -> 0.93.0, `IronHive.Extensions.AI` 0.83.0 -> 0.84.1, `IronHive.Providers.Anthropic` 0.83.0 -> 0.84.1, `IronHive.Providers.Declarations` 0.83.0 -> 0.84.1, `IronHive.Providers.GoogleAI` 0.83.0 -> 0.84.1, `IronHive.Providers.OpenAI` 0.83.0 -> 0.84.1, `IronHive.Providers.OpenAI.Compatible` 0.83.0 -> 0.84.1.
 
