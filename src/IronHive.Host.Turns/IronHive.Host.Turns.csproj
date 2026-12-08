@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <Description>IronHive Host Turns - runs an agent loop's turns as IronHive.Host.Protocol events: per-turn options, tools the client runs, failure codes. The turn rules of every IronHive server surface, without the host's configuration, providers and tools.</Description>
+    <Description>IronHive Host Turns - runs an agent loop's turns as IronHive.Host.Protocol events: per-turn options, tools the client runs, failure codes. The turn rules of every IronHive server surface, without the host's configuration, sessions and tool set.</Description>
     <PackageId>IronHive.Host.Turns</PackageId>
     <!-- The types keep the namespaces they had in IronHive.Host, which forwards them here -->
     <RootNamespace>IronHive.Host.Server</RootNamespace>

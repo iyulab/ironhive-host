@@ -22,14 +22,15 @@ public class TurnEnginePackageTests
             .Should().BeSubsetOf(["IronHive.Agent", "IronHive.Host.Protocol", "Microsoft.Extensions.AI.Abstractions", "TokenMeter"]);
     }
 
-    [Theory]
-    [InlineData("IronHive.Host.Config.ReasoningEffortName")]
-    [InlineData("IronHive.Host.Server.AgentResponseMapper")]
-    [InlineData("IronHive.Host.Server.HostToolLimits")]
-    [InlineData("IronHive.Host.Server.HostToolTurns")]
-    [InlineData("IronHive.Host.Server.IExecutionLogger")]
-    [InlineData("IronHive.Host.Server.InvalidHostToolsException")]
-    [InlineData("IronHive.Host.Server.TurnOptionsMapper")]
-    public void ATypeThatMovedToTheEngine_IsStillFoundThroughTheHost(string name) =>
-        typeof(IronHiveConfig).Assembly.GetType(name, throwOnError: true)!.Assembly.Should().BeSameAs(Turns);
+    /// <summary>Public types the host never had: nothing compiled against the host can look for them there.</summary>
+    private static readonly Type[] NewInTheEngine = [typeof(ITurnRecorder), typeof(TurnFailures)];
+
+    [Fact]
+    public void EveryTypeThatMovedToTheEngine_IsStillFoundThroughTheHost()
+    {
+        var moved = Turns.GetExportedTypes().Where(t => !t.IsNested).Except(NewInTheEngine).ToList();
+
+        moved.Should().Contain(typeof(HostToolTurns));
+        moved.Where(t => typeof(IronHiveConfig).Assembly.GetType(t.FullName!) != t).Should().BeEmpty();
+    }
 }

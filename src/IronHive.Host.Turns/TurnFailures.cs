@@ -4,18 +4,26 @@ using IronHive.Host.Protocol;
 namespace IronHive.Host.Server;
 
 /// <summary>
-/// How a server runner reports a turn that ended in an exception — one rule for the stdio and the HTTP runner.
+/// How a server reports a turn that ended in an exception — one rule for every server surface.
 /// </summary>
-internal static class TurnFailures
+public static class TurnFailures
 {
     /// <summary>
     /// The wire event for a turn that threw. The class comes from the agent's failure classifier, so the wire and error
     /// recovery read a failure the same way.
     /// </summary>
+    /// <remarks>
+    /// Handle a cancellation the client asked for before calling this: a cancellation that arrives here is reported as a
+    /// timeout. <see cref="ErrorEvent.Message"/> is the exception's own message, so a server whose clients must not read it
+    /// sends <see cref="ErrorEvent.Code"/> with its own text.
+    /// </remarks>
     /// <param name="exception">What the turn threw.</param>
     /// <param name="classifier">The agent's failure classifier.</param>
     public static ErrorEvent ToErrorEvent(Exception exception, IErrorRecoveryService classifier)
     {
+        ArgumentNullException.ThrowIfNull(exception);
+        ArgumentNullException.ThrowIfNull(classifier);
+
         // The client's own declarations were refused: it has its own code, not the generic «request rejected».
         if (exception is InvalidHostToolsException)
         {
