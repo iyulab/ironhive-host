@@ -163,6 +163,40 @@ public sealed class HostToolTurns
     }
 
     /// <summary>
+    /// Continues a turn from a history that already holds the client's answer: the loop's history ends with the tool message
+    /// that answers the model's last calls (a server that keeps no history loaded the client's conversation, answer included,
+    /// with <see cref="ClientHistory.ToChatMessages"/>). <paramref name="options"/> are the turn's options as the client sent
+    /// them again - the declarations of its tools above all, since nothing of the waiting turn was kept - and the turn goes
+    /// on by the same rules as <see cref="ContinueAsync(ToolResultRequest, CancellationToken)"/>: a call of a declared tool
+    /// ends it waiting again, a mixed round is closed, a tool mode that forces a call does not carry over.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The history does not end with a tool message, or a turn of this instance is
+    /// waiting.</exception>
+    /// <exception cref="InvalidHostToolsException">A declaration the server cannot honour.</exception>
+    public IAsyncEnumerable<ServerEvent> ResumeAsync(TurnOptions? options, CancellationToken cancellationToken = default)
+    {
+        if (Volatile.Read(ref _waiting) is not null)
+        {
+            throw new InvalidOperationException("A turn of this instance is waiting; answer it with a tool_result instead.");
+        }
+
+        if (_loop.History.Count == 0 || _loop.History[^1].Role != ChatRole.Tool)
+        {
+            throw new InvalidOperationException("The history does not end with the answer to the model's calls, so there is no turn to go on with.");
+        }
+
+        // Checked before anything streams, as a user turn's are
+        var chatOptions = TurnOptionsMapper.ToChatOptions(options, _loop.Tools);
+        var hostToolNames = (options?.HostTools ?? []).Where(t => t is not null).Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
+        if (_recorder is not null)
+        {
+            _recorder.HostToolNames = hostToolNames;
+        }
+
+        return Rounds(() => Continue(chatOptions, cancellationToken), chatOptions, hostToolNames, cancellationToken);
+    }
+
+    /// <summary>
     /// A client's cancel while calls are pending: they are closed as failed so the conversation stays valid, and the wait
     /// ends. Nothing to do (no events) when nothing waits.
     /// </summary>

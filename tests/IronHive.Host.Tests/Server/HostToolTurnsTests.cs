@@ -314,4 +314,69 @@ public class HostToolTurnsTests
         rig.Model.OfferedTools[0]!.Select(t => t.Name).Should().Contain("read_page");
         (rig.Model.OfferedTools[1] ?? []).Select(t => t.Name).Should().NotContain("read_page");
     }
+
+    // A server that keeps no history: every request builds a fresh loop and engine, loads the client's conversation with the
+    // request's answer, and goes on. One scripted model plays both requests.
+    private static (HostToolTurns Turns, IAgentLoop Loop) Fresh(ScriptedChatClient model, List<string>? serverRuns = null)
+    {
+        var serverTool = AIFunctionFactory.Create(() => { serverRuns?.Add("server_tool"); return "server answer"; }, "server_tool", "Runs on the server.");
+        var client = HostChatPipeline.Decorate(model, new ChatBehaviorConfig(), HostChatPipeline.CreateToolInvocationPipeline(policy: null));
+        var loop = new AgentLoop(client, new AgentOptions { Tools = [serverTool] });
+        return (new HostToolTurns(loop, (chunks, token) => chunks.ToServerEvents(logger: null, token)), loop);
+    }
+
+    [Fact]
+    public async Task AClientHeldHistory_GoesOnFromItsAnswer_OnAFreshEngine()
+    {
+        var model = new ScriptedChatClient([ScriptedChatClient.Calls(("c1", "read_page")), ScriptedChatClient.Says("The page says hello.")]);
+        var request = Asking("what is on the page?", "read_page");
+
+        var (first, firstLoop) = Fresh(model);
+        var waiting = await Collect(first.RunAsync(request, TestContext.Current.CancellationToken));
+        waiting[^1].Should().BeOfType<TurnEndEvent>().Which.StopReason.Should().Be(StopReasons.AwaitingHostTools);
+        var held = ClientHistory.FromChatMessages(firstLoop.History);
+
+        var (second, secondLoop) = Fresh(model);
+        await secondLoop.InitializeHistoryAsync(
+            ClientHistory.ToChatMessages(held, answering: [Result("c1", "page text")], answerableTools: ["read_page"]), TestContext.Current.CancellationToken);
+        var finished = await Collect(second.ResumeAsync(request.Options, TestContext.Current.CancellationToken));
+
+        finished.OfType<TextDeltaEvent>().Select(e => e.Content).Should().Equal("The page says hello.");
+        finished[^1].Should().BeOfType<TurnEndEvent>().Which.StopReason.Should().Be(StopReasons.Completed);
+        ResultsIn(model.Requests[1]).Should().ContainSingle().Which.Result!.ToString().Should().Be("page text");
+        model.OfferedTools[1]!.Select(t => t.Name).Should().Contain("read_page", "the client sent its declarations again");
+        ClientHistory.FromChatMessages(secondLoop.History)[^1].Text.Should().Be("The page says hello.");
+    }
+
+    [Fact]
+    public async Task AResumedTurn_ThatCallsTheClientAgain_EndsWaitingAgain()
+    {
+        var model = new ScriptedChatClient([ScriptedChatClient.Calls(("c1", "read_page")), ScriptedChatClient.Calls(("c2", "read_page")), ScriptedChatClient.Says("done")]);
+        var request = Asking("read twice", "read_page");
+        var (first, firstLoop) = Fresh(model);
+        await Collect(first.RunAsync(request, TestContext.Current.CancellationToken));
+
+        var (second, secondLoop) = Fresh(model);
+        await secondLoop.InitializeHistoryAsync(
+            ClientHistory.ToChatMessages(ClientHistory.FromChatMessages(firstLoop.History), answering: [Result("c1")], answerableTools: ["read_page"]),
+            TestContext.Current.CancellationToken);
+        var again = await Collect(second.ResumeAsync(request.Options, TestContext.Current.CancellationToken));
+
+        again.OfType<ToolStartEvent>().Should().ContainSingle().Which.Should().Match<ToolStartEvent>(e => e.CallId == "c2" && e.HostRun);
+        again[^1].Should().BeOfType<TurnEndEvent>().Which.StopReason.Should().Be(StopReasons.AwaitingHostTools);
+        ClientHistory.FromChatMessages(secondLoop.History)[^1].Calls.Should().ContainSingle().Which.CallId.Should().Be("c2");
+    }
+
+    [Fact]
+    public async Task AResume_WithoutAnAnswerAtTheEnd_IsRefusedBeforeTheModel()
+    {
+        var model = new ScriptedChatClient([ScriptedChatClient.Says("never")]);
+        var (turns, loop) = Fresh(model);
+        await loop.InitializeHistoryAsync([new ChatMessage(ChatRole.User, "hi")], TestContext.Current.CancellationToken);
+
+        var act = async () => await Collect(turns.ResumeAsync(options: null, TestContext.Current.CancellationToken));
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*does not end with the answer*");
+        model.Requests.Should().BeEmpty();
+    }
 }

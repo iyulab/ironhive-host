@@ -12,6 +12,8 @@ namespace IronHive.Host.Tests.Server;
 /// </summary>
 public class ClientHistoryTests
 {
+    private static readonly string[] Page = ["pick_color"];
+
     private static JsonElement Json(string text) => JsonDocument.Parse(text).RootElement.Clone();
 
     private static HistoryMessage User(string text) => new(HistoryRoles.User, text);
@@ -86,7 +88,7 @@ public class ClientHistoryTests
     {
         HistoryMessage[] waiting = [User("Paint it."), Calls(Call("a"), Call("b"))];
 
-        var messages = ClientHistory.ToChatMessages(waiting, answering: [new HostToolResult("b", "blue"), new HostToolResult("a", "red", IsError: true)]);
+        var messages = ClientHistory.ToChatMessages(waiting, answering: [new HostToolResult("b", "blue"), new HostToolResult("a", "red", IsError: true)], answerableTools: Page);
 
         messages.Should().HaveCount(3);
         var answer = messages[2];
@@ -151,7 +153,7 @@ public class ClientHistoryTests
     {
         HistoryMessage[] waiting = [User("Paint it."), Calls(Call("a"), Call("b"))];
 
-        var act = () => ClientHistory.ToChatMessages(waiting, answering: answering);
+        var act = () => ClientHistory.ToChatMessages(waiting, answering: answering, answerableTools: Page);
 
         act.Should().Throw<InvalidClientHistoryException>(because).WithMessage("*open: a, b*");
     }
@@ -159,9 +161,31 @@ public class ClientHistoryTests
     [Fact]
     public void AnAnswer_WhenNothingIsOpen_IsRefused()
     {
-        var act = () => ClientHistory.ToChatMessages([User("Hi")], answering: [new HostToolResult("c1", "x")]);
+        var act = () => ClientHistory.ToChatMessages([User("Hi")], answering: [new HostToolResult("c1", "x")], answerableTools: Page);
 
         act.Should().Throw<InvalidClientHistoryException>().WithMessage("*nothing to answer*");
+    }
+
+    [Fact]
+    public void AnAnswer_ToACallOfAToolTheServerRuns_IsRefused()
+    {
+        // The model called a server tool in the same round as the page's tool; the server never ran it, and the client may
+        // not supply its result
+        HistoryMessage[] waiting = [User("Paint it."), Calls(Call("a"), Call("b", tool: "delete_files"))];
+
+        var act = () => ClientHistory.ToChatMessages(waiting, answering: [new HostToolResult("a", "red"), new HostToolResult("b", "done")], answerableTools: Page);
+
+        act.Should().Throw<InvalidClientHistoryException>().WithMessage("*b (delete_files)*");
+    }
+
+    [Fact]
+    public void AnAnswer_WithoutDeclaredTools_IsRefused()
+    {
+        HistoryMessage[] waiting = [User("Paint it."), Calls(Call("a"))];
+
+        var act = () => ClientHistory.ToChatMessages(waiting, answering: [new HostToolResult("a", "red")]);
+
+        act.Should().Throw<InvalidClientHistoryException>().WithMessage("*a (pick_color)*");
     }
 
     [Fact]
@@ -192,8 +216,8 @@ public class ClientHistoryTests
         // "Hi" 2 + call id 1 + tool 1 = 4; answer id 1 + "blue" 4 = 5
         HistoryMessage[] waiting = [User("Hi"), Calls(new HistoryCall("a", "t"))];
 
-        ClientHistory.ToChatMessages(waiting, new ClientHistoryLimits { MaxCharacters = 9 }, [new HostToolResult("a", "blue")]).Should().HaveCount(3);
-        var act = () => ClientHistory.ToChatMessages(waiting, new ClientHistoryLimits { MaxCharacters = 8 }, [new HostToolResult("a", "blue")]);
+        ClientHistory.ToChatMessages(waiting, new ClientHistoryLimits { MaxCharacters = 9 }, [new HostToolResult("a", "blue")], ["t"]).Should().HaveCount(3);
+        var act = () => ClientHistory.ToChatMessages(waiting, new ClientHistoryLimits { MaxCharacters = 8 }, [new HostToolResult("a", "blue")], ["t"]);
         act.Should().Throw<InvalidClientHistoryException>();
     }
 
@@ -202,7 +226,7 @@ public class ClientHistoryTests
     {
         HistoryMessage[] waiting = [User("Paint it."), Calls(Call("a"))];
 
-        var messages = ClientHistory.ToChatMessages(waiting, answering: [new HostToolResult("a", "red")]);
+        var messages = ClientHistory.ToChatMessages(waiting, answering: [new HostToolResult("a", "red")], answerableTools: Page);
 
         var called = messages.SelectMany(m => m.Contents.OfType<FunctionCallContent>()).Select(c => c.CallId);
         var answered = messages.SelectMany(m => m.Contents.OfType<FunctionResultContent>()).Select(r => r.CallId);

@@ -63,11 +63,15 @@ public static class ClientHistory
     /// <param name="limits">The bounds; <see langword="null"/> for the defaults.</param>
     /// <param name="answering">The results of this request (a <see cref="ToolResultRequest"/>'s), when it answers the calls the
     /// history's last assistant message left open; <see langword="null"/> or empty for a request that answers none.</param>
+    /// <param name="answerableTools">The tools the client runs this turn (the names of its <see cref="TurnOptions.HostTools"/>):
+    /// <paramref name="answering"/> may close only calls of these. A call of a tool the server runs is never answered by the
+    /// client. <see langword="null"/> or empty: the request answers nothing.</param>
     /// <exception cref="InvalidClientHistoryException">The history, or its answer, is refused.</exception>
     public static IReadOnlyList<ChatMessage> ToChatMessages(
         IReadOnlyList<HistoryMessage?>? history,
         ClientHistoryLimits? limits = null,
-        IReadOnlyList<HostToolResult?>? answering = null)
+        IReadOnlyList<HostToolResult?>? answering = null,
+        IReadOnlyCollection<string>? answerableTools = null)
     {
         limits ??= new ClientHistoryLimits();
         history ??= [];
@@ -78,6 +82,7 @@ public static class ClientHistory
 
         var messages = new List<ChatMessage>(history.Count + 1);
         var seenCalls = new HashSet<string>(StringComparer.Ordinal);
+        var toolOf = new Dictionary<string, string>(StringComparer.Ordinal);
         // The calls of the last assistant message that have no result yet, in the order the model made them
         var open = new List<string>();
         long characters = 0;
@@ -128,6 +133,7 @@ public static class ClientHistory
                             throw new InvalidClientHistoryException($"Call {call.CallId} appears more than once in the history.");
                         }
 
+                        toolOf[call.CallId] = call.Tool;
                         characters += call.CallId.Length + call.Tool.Length;
                         contents.Add(new FunctionCallContent(call.CallId, call.Tool, Arguments(call, i, ref characters)));
                         open.Add(call.CallId);
@@ -191,6 +197,15 @@ public static class ClientHistory
         if (Mismatch(open, answer) is { } problem)
         {
             throw new InvalidClientHistoryException(problem);
+        }
+
+        var answerable = answerableTools ?? [];
+        var notTheClients = open.Where(id => !answerable.Contains(toolOf[id], StringComparer.Ordinal)).ToList();
+        if (notTheClients.Count > 0)
+        {
+            throw new InvalidClientHistoryException(
+                $"Call {string.Join(", ", notTheClients.Select(id => $"{id} ({toolOf[id]})"))} is not a call of a tool the client runs this turn; " +
+                "the client answers only the calls of the tools it declares.");
         }
 
         foreach (var result in answer)
