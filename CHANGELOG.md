@@ -5,7 +5,7 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to 0.x pre-1.0 versioning (breaking changes are expected).
 
-## Unreleased
+## 0.89.0 — Unreleased
 
 ### Added
 - **The turn engine is a package of its own: `IronHive.Host.Turns`.** `HostToolTurns`, `TurnOptionsMapper`, `AgentResponseMapper`, `HostToolLimits`, `InvalidHostToolsException`, `IExecutionLogger` and `ReasoningEffortName` moved there with their namespaces, so a server can run turns by the same rules without the host's configuration, sessions and tool set. `TurnFailures.ToErrorEvent` is public there: it gives a failed turn the same `error` code the host's own servers send. `IronHive.Host` references it and forwards the types: source that uses them compiles unchanged. **Breaking** for an assembly that calls the `HostToolTurns` constructor: its recorder is now the interface `ITurnRecorder`, which `SessionTurnRecorder` implements. Migration: recompile.
