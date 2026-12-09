@@ -43,6 +43,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\IronHive.Cli\IronHive.Cli.csproj" />
     <ProjectReference Include="..\..\src\IronHive.Host\IronHive.Host.csproj" />
+    <ProjectReference Include="..\..\src\IronHive.Host.AspNetCore\IronHive.Host.AspNetCore.csproj" />
   </ItemGroup>
 
 </Project>

@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>IronHive Host AspNetCore - maps an agent route into an ASP.NET Core app for a browser page: same-origin, JSON-only, size-capped, authorized requests; host-held model settings; tools the page runs; the conversation held by the page and checked as untrusted input.</Description>
+    <PackageId>IronHive.Host.AspNetCore</PackageId>
+    <RootNamespace>IronHive.Host.AspNetCore</RootNamespace>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/iyulab/ironhive-host</PackageProjectUrl>
+    <PackageTags>agent;aspnetcore;browser;tools;ai;llm</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\IronHive.Host.Turns\IronHive.Host.Turns.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="IronHive.Host.Tests" />
+  </ItemGroup>
+
+</Project>

@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/IronHive.Host.AspNetCore/IronHive.Host.AspNetCore.csproj" />
     <Project Path="src/IronHive.Host.Protocol/IronHive.Host.Protocol.csproj" />
     <Project Path="src/IronHive.Host.Turns/IronHive.Host.Turns.csproj" />
     <Project Path="src/IronHive.Host/IronHive.Host.csproj" />

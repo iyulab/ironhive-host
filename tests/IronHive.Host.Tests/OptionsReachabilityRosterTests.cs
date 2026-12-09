@@ -16,6 +16,7 @@ public class OptionsReachabilityRosterTests
         Assembly.Load("IronHive.Host"),
         Assembly.Load("IronHive.Host.Protocol"),
         Assembly.Load("IronHive.Host.Turns"),
+        Assembly.Load("IronHive.Host.AspNetCore"),
         // The CLI tool's assembly is named after the command. It ships, so its options count too.
         Assembly.Load("ironhive"),
     ];
