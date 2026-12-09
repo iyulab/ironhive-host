@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -887,9 +888,20 @@ public class ConfigurationManager
         }
 
         var obj = new DeserializerBuilder().Build().Deserialize<object?>(Write(root));
-        var json = new SerializerBuilder().JsonCompatible().Build().Serialize(obj);
-        return JsonNode.Parse(json);
+        return ToJsonNode(obj);
     }
+
+    // Built node by node rather than through YamlDotNet's JSON-compatible emitter, which writes control characters
+    // (a tab in a quoted value) into JSON strings unescaped, so a file the loader reads could not be read here.
+    // Scalars stay strings, as that emitter quoted them.
+    private static JsonNode? ToJsonNode(object? value) => value switch
+    {
+        null => null,
+        IDictionary<object, object?> map => new JsonObject(map.Select(entry =>
+            KeyValuePair.Create(Convert.ToString(entry.Key, CultureInfo.InvariantCulture) ?? string.Empty, ToJsonNode(entry.Value)))),
+        IList<object?> list => new JsonArray(list.Select(ToJsonNode).ToArray()),
+        _ => JsonValue.Create(Convert.ToString(value, CultureInfo.InvariantCulture)),
+    };
 
     private void WriteJsonNodeAsYaml(JsonNode node)
     {

@@ -419,6 +419,21 @@ public class ConfigurationManagerTests : IDisposable
     }
 
     [Fact]
+    public void GetValue_ReadsAFileWhoseQuotedValueHoldsAControlCharacter_AndSetValueKeepsIt()
+    {
+        using var tmp = new TempConfigDirs();
+        tmp.WriteGlobal("permissions:\n  defaultAction: deny\nskills:\n  roots:\n    - '/tmp/a\tb/skills'\n");
+        var mgr = new ConfigurationManager(tmp.ProjectRoot, tmp.GlobalConfigPath);
+
+        mgr.GetValue("permissions.defaultAction").Should().Be("deny");
+        mgr.GetValue("skills.roots").Should().Contain(@"/tmp/a\tb/skills", "a list prints as JSON, the tab escaped");
+
+        mgr.SetValue("openai.model", "gpt-x");
+        var loaded = new ConfigurationManager(tmp.ProjectRoot, tmp.GlobalConfigPath).Load();
+        loaded.Skills.Roots.Should().ContainSingle().Which.Should().Be("/tmp/a\tb/skills");
+    }
+
+    [Fact]
     public void GetValue_MissingFile_ReturnsNull()
     {
         using var tmp = new TempConfigDirs();
