@@ -14,6 +14,9 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
 ### Security
 - **The shell tool's commands no longer see the environment variables an MCP plugin's `headerSources` reads** (`env:NAME`, with or without a scheme word). `shell.environment.passthrough` keeps one that a command needs. Library: `ShellHostConfig.ToToolOptions` takes an optional list of names learned later - recompile code that calls it.
 
+### Dependencies
+- Re-pinned sibling package(s) `IronHive.Agent` 0.91.0 -> 0.92.0, `IronHive.Agent.Ironbees` 0.91.0 -> 0.92.0, `IronHive.DeepResearch` 0.91.0 -> 0.92.0. `Microsoft.Extensions.*` 11.0.0 -> 11.0.1 (and `Microsoft.Extensions.AI*` 11.1.0, `ModelContextProtocol` 2.4.1): 11.0.0 brought in `System.Text.Json` 11.0.0, which GHSA-jhxf-6qff-p2jg (high, denial of service) covers and a restore that audits refuses.
+
 ## 0.89.0 — 2026-12-10
 
 ### Added
