@@ -5,7 +5,7 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to 0.x pre-1.0 versioning (breaking changes are expected).
 
-## Unreleased
+## 0.90.0 — 2026-12-10
 
 ### Added
 - **A host whose turn is several loop streams can end it the way `ToServerEvents` does.** `TurnEndBuilder` (`IronHive.Host.Turns`) sums each chunk's usage, prices every round trip, keeps the last stop reason and times the turn; `ToServerEvents` now uses it. A processor that retries or adds steps after the reply feeds every stream's chunks to one builder and yields `Build()` once at the end. `TurnWireNames.Of` gives the protocol spelling of a `TurnStopReason` or `ToolCallRefusalKind`, so such a host does not carry its own copy of the switch.
