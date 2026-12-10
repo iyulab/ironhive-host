@@ -375,7 +375,7 @@ public sealed class SessionTurnRecorder : ITurnRecorder, IApprovalWaitLog, IAwai
 
         var refusal = waitingForInput
             ? ToolRefusalCodes.AwaitingInput
-            : call.RefusalKind is { } kind ? AgentResponseMapper.WireName(kind) : null;
+            : call.RefusalKind is { } kind ? TurnWireNames.Of(kind) : null;
         await _sessions.SaveToolResultAsync(
             Session, toolUseId, call.Result, call.Success == false || waitingForInput, refusal, cancellationToken);
     }

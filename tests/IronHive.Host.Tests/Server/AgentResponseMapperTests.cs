@@ -53,7 +53,7 @@ public class AgentResponseMapperTests
         // A new TurnStopReason member must get a protocol spelling here, not throw on a client's turn.
         foreach (var reason in Enum.GetValues<TurnStopReason>())
         {
-            AgentResponseMapper.WireName(reason).Should().MatchRegex("^[a-z_]+$");
+            TurnWireNames.Of(reason).Should().MatchRegex("^[a-z_]+$");
         }
     }
 
@@ -234,7 +234,7 @@ public class AgentResponseMapperTests
     {
         foreach (var kind in Enum.GetValues<IronHive.Agent.Mode.ToolCallRefusalKind>())
         {
-            AgentResponseMapper.WireName(kind).Should().MatchRegex("^[a-z_]+$", $"{kind} needs a wire name");
+            TurnWireNames.Of(kind).Should().MatchRegex("^[a-z_]+$", $"{kind} needs a wire name");
         }
     }
 

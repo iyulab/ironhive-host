@@ -33,6 +33,9 @@ public sealed partial class AgentHttpRunner : IDisposable
     [LoggerMessage(Level = LogLevel.Error, Message = "Agent processing error")]
     private partial void LogAgentProcessingError(Exception ex);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A turn completed without a turn_end event; sent one without usage, cost or stop reason. Yield TurnEndBuilder.Build() at the end of the turn")]
+    private partial void LogTurnEndedWithoutTurnEnd();
+
     [LoggerMessage(Level = LogLevel.Information, Message = "SSE connection closed by host")]
     private partial void LogSseConnectionClosed();
 
@@ -509,6 +512,7 @@ public sealed partial class AgentHttpRunner : IDisposable
     {
         var turnEndSent = false;
         var failed = false;
+        var completed = false;
         try
         {
             await foreach (var evt in turn(ct))
@@ -528,6 +532,8 @@ public sealed partial class AgentHttpRunner : IDisposable
                     await PostEventAsync(evt, ct);
                 }
             }
+
+            completed = true;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -542,12 +548,17 @@ public sealed partial class AgentHttpRunner : IDisposable
         }
         finally
         {
-            // _processMessage's own pipeline (AgentResponseMapper.ToServerEvents) yields a
-            // usage-populated TurnEndEvent as its last event on normal completion — this is
-            // only a fallback for the exception/cancellation paths above that abandon the
-            // stream before it gets there.
+            // A processor built on AgentResponseMapper.ToServerEvents (or TurnEndBuilder) yields a usage-populated
+            // TurnEndEvent as its last event on normal completion — this is a fallback for the exception/cancellation
+            // paths above that abandon the stream before it gets there. On a normal completion it means the processor
+            // never ends its turns: the client gets no tokens, cost or stop reason, so say so.
             if (!turnEndSent)
             {
+                if (completed)
+                {
+                    LogTurnEndedWithoutTurnEnd();
+                }
+
                 var stopReason = failed || !ct.IsCancellationRequested ? null
                     : _suspending ? StopReasons.Suspended
                     : StopReasons.Cancelled;

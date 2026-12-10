@@ -22,7 +22,7 @@ expose a generic turn-stream rather than an application-specific wire format.
 ## Features
 
 - **Three surfaces, one core** — CLI (`ironhive`), embeddable SDK (`IronHive.Host`), and server runners (stdio or HTTP/SSE) all drive the same `IronHive.Agent` loop.
-- **The turn engine on its own** — `IronHive.Host.Turns` runs an `IAgentLoop`'s turns as protocol events (`HostToolTurns`, `TurnOptionsMapper`, `ToServerEvents`) and a failed turn as its `error` event (`TurnFailures.ToErrorEvent`), without the host's configuration, sessions and tool set, for a server you write yourself. Pass an `ITurnRecorder` to store the turns. `IronHive.Host` references it.
+- **The turn engine on its own** — `IronHive.Host.Turns` runs an `IAgentLoop`'s turns as protocol events (`HostToolTurns`, `TurnOptionsMapper`, `ToServerEvents`) a failed turn as its `error` event (`TurnFailures.ToErrorEvent`), and a turn made of several loop streams as one `turn_end` (`TurnEndBuilder`, wire spellings in `TurnWireNames`), without the host's configuration, sessions and tool set, for a server you write yourself. Pass an `ITurnRecorder` to store the turns. `IronHive.Host` references it.
 - **Approvals on every surface** — one tool-call policy (`IToolCallPolicy`) judges each call; an `Ask` is answered on the terminal, or — in `run --server` and by any host that passes a `HitlBridge` to its runner — by the client over the wire (`hitl_request` → `hitl_response`). See [Human approval over the wire](#human-approval-over-the-wire).
 - **MCP-native tooling** — plugs into MCP servers (memory, code execution, custom tools) instead of hardcoding a tool set. In
   server mode (`ironhive run --server`) a server that was not ready at start, or that restarts, is connected again by itself (a

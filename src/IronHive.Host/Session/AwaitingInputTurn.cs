@@ -168,7 +168,7 @@ public static class AwaitingInputTurn
             // The server has had the call since it first asked, and an error result does not say whether the server answered:
             // short of the call's result, nothing says what it did
             Status = isError ? CallOutcomeCodes.Unconfirmed : CallOutcomeCodes.Finished,
-            Refusal = result.ToolResult!.RefusalKind is { } kind ? AgentResponseMapper.WireName(kind) : null,
+            Refusal = result.ToolResult!.RefusalKind is { } kind ? TurnWireNames.Of(kind) : null,
         };
         await foreach (var chunk in CallOutcomes.TellAsync(loop, recorder, result, note, outcome, cancelled, cancellationToken))
         {

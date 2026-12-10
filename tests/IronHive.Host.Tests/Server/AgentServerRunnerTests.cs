@@ -749,6 +749,55 @@ public class AgentServerRunnerTests
         received.Content.Should().Contain("hello");
     }
 
+    [Theory]
+    [InlineData("no-turn-end", true)]
+    [InlineData("turn-end", false)]
+    [InlineData("throws", false)]
+    public async Task RunAsync_TurnCompletesWithoutTurnEnd_WarnsThatTheFallbackWasSent(string processor, bool warns)
+    {
+        // A processor not built on ToServerEvents/TurnEndBuilder that forgets its turn_end left the client with a bare
+        // one (no tokens, cost or stop reason) and nothing said so
+        var logger = Substitute.For<ILogger<AgentServerRunner>>();
+        logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
+        var runner = new AgentServerRunner(
+            (_, _) => processor switch
+            {
+                "turn-end" => Events(new TextDeltaEvent("hi"), new TurnEndEvent(10, 2)),
+                "throws" => Throwing(),
+                _ => Events(new TextDeltaEvent("hi")),
+            },
+            logger, JsonOpts);
+        var input = BuildInput("""{"type":"user_message","content":"hello"}""", """{"type":"shutdown"}""");
+        using var output = new StringWriter();
+
+        await runner.RunAsync(input, output, CancellationToken.None);
+
+        ParseEvents(output).OfType<TurnEndEvent>().Should().ContainSingle();
+        logger.ReceivedCalls()
+            .Where(c => c.GetMethodInfo().Name == nameof(ILogger.Log) && (LogLevel)c.GetArguments()[0]! == LogLevel.Warning)
+            .Any(c => ((EventId)c.GetArguments()[1]!).Name == "LogTurnEndedWithoutTurnEnd")
+            .Should().Be(warns);
+    }
+
+    private static async IAsyncEnumerable<ServerEvent> Events(params ServerEvent[] events)
+    {
+        foreach (var evt in events)
+        {
+            yield return evt;
+        }
+
+        await Task.CompletedTask;
+    }
+
+#pragma warning disable CS0162 // the yield only makes this an iterator
+    private static async IAsyncEnumerable<ServerEvent> Throwing()
+    {
+        await Task.CompletedTask;
+        throw new InvalidOperationException("boom");
+        yield break;
+    }
+#pragma warning restore CS0162
+
     // ── Helpers ───────────────────────────────────────────────────────
 
     [Fact]

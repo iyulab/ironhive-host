@@ -113,7 +113,7 @@ public static class DeferredApprovalTurn
             Tool = wait.Tool,
             Status = status,
             Refusal = awaitingInput ? ToolRefusalCodes.AwaitingInput
-                : refusal is { } refused ? AgentResponseMapper.WireName(refused) : null,
+                : refusal is { } refused ? TurnWireNames.Of(refused) : null,
         };
         var modelTurnRan = false;
         await foreach (var chunk in CallOutcomes.TellAsync(loop, recorder, result, note, kept, cancelled, cancellationToken))

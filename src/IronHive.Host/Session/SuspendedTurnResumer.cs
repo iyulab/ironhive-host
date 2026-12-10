@@ -65,7 +65,7 @@ public static class SuspendedTurnResumer
             var ran = await ApprovedCall.RunAsync(wait, answer, bridge, tools, pipeline, cancellationToken);
             await recorder.WriteResumedResultAsync(
                 wait, ran.Output, ran.IsError,
-                ran.AwaitingInput ? ToolRefusalCodes.AwaitingInput : ran.Refusal is { } kind ? AgentResponseMapper.WireName(kind) : null,
+                ran.AwaitingInput ? ToolRefusalCodes.AwaitingInput : ran.Refusal is { } kind ? TurnWireNames.Of(kind) : null,
                 cancellationToken);
             results.Add(new FunctionResultContent(wait.ToolUseId, ran.Result));
         }

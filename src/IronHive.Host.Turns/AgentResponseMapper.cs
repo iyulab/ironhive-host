@@ -58,13 +58,7 @@ public static class AgentResponseMapper
         Func<string?, bool>? awaitingInput,
         [EnumeratorCancellation] CancellationToken ct)
     {
-        long inputTokens = 0;
-        long outputTokens = 0;
-        long cachedInputTokens = 0;
-        decimal? cost = pricing is null ? null : 0m;
-        var hasUsage = false;
-        TurnStopReason? stopReason = null;
-        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var end = new TurnEndBuilder(pricing);
         // Outcomes already relayed as they arrived; the final turn record repeats them (built by the same rule). Matched by
         // CallId when there is one — two records of one call need not be equal by value (Stats is a dictionary).
         var relayed = new List<ToolCallResult>();
@@ -111,7 +105,7 @@ public static class AgentResponseMapper
                 var waitingForInput = awaitingInput?.Invoke(arrived.CallId) == true;
                 yield return new ToolEndEvent(arrived.ToolName, arrivedSuccess && !waitingForInput, arrived.Result, arrived.CallId)
                 {
-                    Refusal = waitingForInput ? ToolRefusalCodes.AwaitingInput : arrived.RefusalKind is { } refused ? WireName(refused) : null,
+                    Refusal = waitingForInput ? ToolRefusalCodes.AwaitingInput : arrived.RefusalKind is { } refused ? TurnWireNames.Of(refused) : null,
                     Stats = arrived.Stats,
                 };
             }
@@ -132,39 +126,17 @@ public static class AgentResponseMapper
                         var waitingForInput = awaitingInput?.Invoke(call.CallId) == true;
                         yield return new ToolEndEvent(call.ToolName, success && !waitingForInput, call.Result, call.CallId)
                         {
-                            Refusal = waitingForInput ? ToolRefusalCodes.AwaitingInput : call.RefusalKind is { } refused ? WireName(refused) : null,
+                            Refusal = waitingForInput ? ToolRefusalCodes.AwaitingInput : call.RefusalKind is { } refused ? TurnWireNames.Of(refused) : null,
                             Stats = call.Stats,
                         };
                     }
                 }
             }
 
-            if (chunk.Usage is not null)
-            {
-                // Each round-trip's final chunk carries that round-trip's own usage — sum
-                // across every round-trip in the turn (tool-calling turns make several).
-                inputTokens += chunk.Usage.InputTokens;
-                outputTokens += chunk.Usage.OutputTokens;
-                cachedInputTokens += chunk.Usage.CachedInputTokens;
-                hasUsage = true;
-                // Priced per round-trip: a long-context tier is decided by one request's prompt, not the turn's sum
-                cost = cost is { } sum && chunk.Usage.CostAt(pricing) is { } roundCost ? sum + roundCost : null;
-            }
-
-            if (chunk.Turn is not null)
-            {
-                stopReason = chunk.Turn.StopReason;
-            }
+            end.Add(chunk);
         }
 
-        var end = hasUsage ? new TurnEndEvent(inputTokens, outputTokens) : new TurnEndEvent();
-        yield return end with
-        {
-            CachedInputTokens = hasUsage && cachedInputTokens > 0 ? cachedInputTokens : null,
-            StopReason = stopReason is { } reason ? WireName(reason) : null,
-            DurationMs = clock.ElapsedMilliseconds,
-            CostUsd = hasUsage ? cost : null,
-        };
+        yield return end.Build();
     }
 
     // The arguments the model sent, as the JSON it sent: a client that asks a person to approve a call needs to show them.
@@ -201,34 +173,4 @@ public static class AgentResponseMapper
         relayed.RemoveAt(index);
         return true;
     }
-
-    /// <summary>The protocol spelling of a stop reason (snake_case, stable across renames of the enum).</summary>
-    internal static string WireName(TurnStopReason reason) => reason switch
-    {
-        TurnStopReason.Completed => StopReasons.Completed,
-        TurnStopReason.OutputLimit => StopReasons.OutputLimit,
-        TurnStopReason.ContentFilter => StopReasons.ContentFilter,
-        TurnStopReason.ToolTerminated => StopReasons.ToolTerminated,
-        TurnStopReason.AwaitingHostTools => StopReasons.AwaitingHostTools,
-        TurnStopReason.StepLimit => StopReasons.StepLimit,
-        TurnStopReason.WrappedUp => StopReasons.WrappedUp,
-        _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, "A stop reason without a wire name."),
-    };
-
-    /// <summary>The protocol spelling of a tool refusal (<see cref="ToolRefusalCodes"/>).</summary>
-    internal static string WireName(ToolCallRefusalKind kind) => kind switch
-    {
-        ToolCallRefusalKind.Denied => ToolRefusalCodes.Denied,
-        ToolCallRefusalKind.ApprovalUnavailable => ToolRefusalCodes.ApprovalUnavailable,
-        ToolCallRefusalKind.Rejected => ToolRefusalCodes.Rejected,
-        ToolCallRefusalKind.ResultWithheld => ToolRefusalCodes.ResultWithheld,
-        ToolCallRefusalKind.InvalidArguments => ToolRefusalCodes.InvalidArguments,
-        ToolCallRefusalKind.RepeatedCall => ToolRefusalCodes.RepeatedCall,
-        ToolCallRefusalKind.RepeatedError => ToolRefusalCodes.RepeatedError,
-        ToolCallRefusalKind.RepeatedResult => ToolRefusalCodes.RepeatedResult,
-        ToolCallRefusalKind.TimedOut => ToolRefusalCodes.TimedOut,
-        ToolCallRefusalKind.AwaitingApproval => ToolRefusalCodes.AwaitingApproval,
-        ToolCallRefusalKind.UnknownTool => ToolRefusalCodes.UnknownTool,
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "A tool refusal without a wire name."),
-    };
 }
