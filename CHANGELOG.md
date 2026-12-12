@@ -5,6 +5,11 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to 0.x pre-1.0 versioning (breaking changes are expected).
 
+## Unreleased
+
+### Dependencies
+- Re-pinned sibling package(s) `Cronex.Net` 0.8.0 -> 0.8.1, `Cronex.Net.Hosting` 0.8.0 -> 0.8.1, `IronHive.Abstractions` 0.83.0 -> 0.84.1, `IronHive.Agent` 0.92.0 -> 0.93.0, `IronHive.Agent.Ironbees` 0.92.0 -> 0.93.0, `IronHive.Core` 0.83.0 -> 0.84.1, `IronHive.DeepResearch` 0.92.0 -> 0.93.0, `IronHive.Extensions.AI` 0.83.0 -> 0.84.1, `IronHive.Providers.Anthropic` 0.83.0 -> 0.84.1, `IronHive.Providers.Declarations` 0.83.0 -> 0.84.1, `IronHive.Providers.GoogleAI` 0.83.0 -> 0.84.1, `IronHive.Providers.OpenAI` 0.83.0 -> 0.84.1, `IronHive.Providers.OpenAI.Compatible` 0.83.0 -> 0.84.1.
+
 ## 0.90.0 — 2026-12-10
 
 ### Added
