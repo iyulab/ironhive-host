@@ -21,7 +21,7 @@ public class HostToolDeclarationsTests
     ];
 
     private static JsonElement Schema(string json = """{"type":"object","properties":{"tab":{"type":"string"}},"required":["tab"]}""") =>
-        JsonDocument.Parse(json).RootElement.Clone();
+        JsonElement.Parse(json).Clone();
 
     private static TurnOptions Declaring(params HostToolDeclaration[] tools) => new() { HostTools = tools };
 

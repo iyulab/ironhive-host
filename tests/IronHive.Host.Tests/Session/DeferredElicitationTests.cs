@@ -1710,7 +1710,7 @@ public sealed class DeferredElicitationTests : IDisposable
         var wait = new AwaitingInputWait("req-2", DateTimeOffset.UtcNow, BridgeRig.Entry("call-2"), "r1");
         var damaged = wait.ToTranscript() with
         {
-            Requests = new Dictionary<string, JsonElement> { ["r1"] = JsonDocument.Parse("null").RootElement },
+            Requests = new Dictionary<string, JsonElement> { ["r1"] = JsonElement.Parse("null") },
         };
 
         AwaitingInputWait.TryFromTranscript(damaged, out var restored).Should().BeFalse();

@@ -33,7 +33,7 @@ public class HostToolTurnsTests
     private static UserMessageRequest Asking(string content, params string[] declared) =>
         new(content, Options: new TurnOptions
         {
-            HostTools = [.. declared.Select(n => new HostToolDeclaration(n, $"{n} runs on the client.", JsonDocument.Parse("""{"type":"object","properties":{}}""").RootElement.Clone()))],
+            HostTools = [.. declared.Select(n => new HostToolDeclaration(n, $"{n} runs on the client.", JsonElement.Parse("""{"type":"object","properties":{}}""").Clone()))],
         });
 
     private static async Task<List<ServerEvent>> Collect(IAsyncEnumerable<ServerEvent> events)
@@ -86,7 +86,7 @@ public class HostToolTurnsTests
         var rig = Build(ScriptedChatClient.Calls(("c1", "read_page")), ScriptedChatClient.Says("done"));
         var message = new UserMessageRequest("read it", Options: new TurnOptions(ToolMode: toolMode)
         {
-            HostTools = [new HostToolDeclaration("read_page", "Reads.", JsonDocument.Parse("""{"type":"object"}""").RootElement.Clone())],
+            HostTools = [new HostToolDeclaration("read_page", "Reads.", JsonElement.Parse("""{"type":"object"}""").Clone())],
         });
 
         await Collect(rig.Turns.RunAsync(message, TestContext.Current.CancellationToken));

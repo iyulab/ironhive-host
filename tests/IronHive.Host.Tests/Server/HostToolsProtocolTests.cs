@@ -51,7 +51,7 @@ public class HostToolsProtocolTests
     [Fact]
     public void TurnOptions_CarryHostToolDeclarations_AndOmitThemWhenNull()
     {
-        var schema = JsonDocument.Parse("""{"type":"object","properties":{"tab":{"type":"string"}},"required":["tab"]}""").RootElement.Clone();
+        var schema = JsonElement.Parse("""{"type":"object","properties":{"tab":{"type":"string"}},"required":["tab"]}""").Clone();
         ServerRequest withTools = new UserMessageRequest("read it", Options: new TurnOptions
         {
             HostTools = [new HostToolDeclaration("read_page", "Reads one open tab.", schema)],

@@ -17,7 +17,7 @@ public class HostRunToolsRoundTests
     {
         var serverRuns = new List<string>();
         var serverTool = AIFunctionFactory.Create(() => { serverRuns.Add("server_tool"); return "server answer"; }, "server_tool", "Runs on the server.");
-        var hostTool = AIFunctionFactory.CreateDeclaration("host_tool", "Runs on the client.", System.Text.Json.JsonDocument.Parse("""{"type":"object","properties":{}}""").RootElement);
+        var hostTool = AIFunctionFactory.CreateDeclaration("host_tool", "Runs on the client.", System.Text.Json.JsonElement.Parse("""{"type":"object","properties":{}}"""));
 
         var model = new ScriptedChatClient(script);
         var pipeline = HostChatPipeline.CreateToolInvocationPipeline(policy: null);

@@ -44,7 +44,7 @@ public sealed class HostToolSessionTests : IDisposable
     private static UserMessageRequest Asking(string content) =>
         new(content, Options: new TurnOptions
         {
-            HostTools = [new HostToolDeclaration("read_page", "Reads one tab.", JsonDocument.Parse("""{"type":"object","properties":{}}""").RootElement.Clone())],
+            HostTools = [new HostToolDeclaration("read_page", "Reads one tab.", JsonElement.Parse("""{"type":"object","properties":{}}""").Clone())],
         });
 
     private static async Task Drain(IAsyncEnumerable<ServerEvent> events)
