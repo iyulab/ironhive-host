@@ -5,7 +5,7 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to 0.x pre-1.0 versioning (breaking changes are expected).
 
-## Unreleased
+## 0.91.0 — 2026-12-13
 
 ### Added
 - **A server that keeps no history can take the conversation from the client: `ClientHistory`** (IronHive.Host.Turns). A page sends the conversation with every turn as `HistoryMessage` records (IronHive.Host.Protocol: `role` `user` · `assistant` · `tool`, `text`, `calls`, `results`). `ClientHistory.ToChatMessages` refuses what the agent must not read - a role other than those three, a call without exactly one result in the tool messages right after it, a result without its call, a repeated call id, arguments that are not a JSON object, more than `ClientHistoryLimits` allows - with `InvalidClientHistoryException` (error code `invalid_history`), and takes this request's results as the answer to the calls left open, by the same rule as `tool_result` - and only for calls of the tools the client declares this turn (`answerableTools`), so a client never supplies the result of a tool the server runs. The messages it returns never end on an open call, so no call found in a client's history is run. `ClientHistory.FromChatMessages` writes the grown conversation back, without system messages and the model's reasoning. `HostToolTurns.ResumeAsync` goes on with such a turn on a fresh engine, by the same rules as a `tool_result`.
