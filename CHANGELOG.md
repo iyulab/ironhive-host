@@ -13,6 +13,7 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
 
 ### Dependencies
 - Re-pinned sibling package(s) `Cronex.Net` 0.8.0 -> 0.8.1, `Cronex.Net.Hosting` 0.8.0 -> 0.8.1, `IronHive.Abstractions` 0.83.0 -> 0.84.1, `IronHive.Agent` 0.92.0 -> 0.93.0, `IronHive.Agent.Ironbees` 0.92.0 -> 0.93.0, `IronHive.Core` 0.83.0 -> 0.84.1, `IronHive.DeepResearch` 0.92.0 -> 0.93.0, `IronHive.Extensions.AI` 0.83.0 -> 0.84.1, `IronHive.Providers.Anthropic` 0.83.0 -> 0.84.1, `IronHive.Providers.Declarations` 0.83.0 -> 0.84.1, `IronHive.Providers.GoogleAI` 0.83.0 -> 0.84.1, `IronHive.Providers.OpenAI` 0.83.0 -> 0.84.1, `IronHive.Providers.OpenAI.Compatible` 0.83.0 -> 0.84.1.
+- Re-pinned `IronHive.Agent`, `IronHive.Agent.Ironbees` and `IronHive.DeepResearch` 0.93.0 -> 0.94.0 (delegation now goes through `IronbeesAgentRunner`; `delegation:` in `config.yaml` behaves as before), and `IronHive.Abstractions`, `IronHive.Core`, `IronHive.Extensions.AI`, `IronHive.Providers.*` 0.84.1 -> 0.85.0.
 
 ## 0.90.0 — 2026-12-10
 

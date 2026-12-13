@@ -99,14 +99,13 @@ internal static class DelegationWiring
 
         var defaults = new DelegationOptions();
         return [.. DelegationTools.Create(
-            orchestrator,
-            config.Agents.Select(a => new DelegatedAgent
+            config.Agents.Select(a => new IronbeesAgentRunner(orchestrator, new DelegatedAgent
             {
                 AgentName = a.Name,
                 Model = string.IsNullOrWhiteSpace(a.Model) ? null : a.Model,
                 Description = string.IsNullOrWhiteSpace(a.Description) ? null : a.Description,
                 MaxToolTurns = a.MaxToolTurns,
-            }),
+            })),
             new DelegationOptions
             {
                 MaxDepth = config.MaxDepth > 0 ? config.MaxDepth : defaults.MaxDepth,
