@@ -14,7 +14,7 @@ public class ClientHistoryTests
 {
     private static readonly string[] Page = ["pick_color"];
 
-    private static JsonElement Json(string text) => JsonDocument.Parse(text).RootElement.Clone();
+    private static JsonElement Json(string text) => JsonElement.Parse(text);
 
     private static HistoryMessage User(string text) => new(HistoryRoles.User, text);
 
