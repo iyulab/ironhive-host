@@ -22,6 +22,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="IronHive.Host" />
+    <InternalsVisibleTo Include="IronHive.Host.AspNetCore" />
     <InternalsVisibleTo Include="IronHive.Host.Tests" />
   </ItemGroup>
 

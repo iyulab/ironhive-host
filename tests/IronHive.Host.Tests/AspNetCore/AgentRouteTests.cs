@@ -172,9 +172,9 @@ public sealed class AgentRouteTests : IAsyncDisposable
     {
         var runs = 0;
         var model = new ScriptedChatClient(ScriptedChatClient.Calls(("c1", "clock")), ScriptedChatClient.Says("Noon."));
-        await Start(model, o => o.ConfigureAgent = (_, agent) =>
+        await Start(model, o => o.ConfigureTurn = turn =>
         {
-            agent.Tools = [AIFunctionFactory.Create(() => { runs++; return "12:00"; }, "clock", "Tells the time.")];
+            turn.Agent.Tools = [AIFunctionFactory.Create(() => { runs++; return "12:00"; }, "clock", "Tells the time.")];
             return ValueTask.CompletedTask;
         });
 
@@ -189,9 +189,9 @@ public sealed class AgentRouteTests : IAsyncDisposable
     public async Task TheSystemText_IsTheHosts()
     {
         var model = new ScriptedChatClient(ScriptedChatClient.Says("ok"));
-        await Start(model, o => o.ConfigureAgent = (_, agent) =>
+        await Start(model, o => o.ConfigureTurn = turn =>
         {
-            agent.SystemPrompt = "You help with this document.";
+            turn.Agent.SystemPrompt = "You help with this document.";
             return ValueTask.CompletedTask;
         });
 
@@ -225,9 +225,9 @@ public sealed class AgentRouteTests : IAsyncDisposable
         await Start(model, o =>
         {
             o.MaxRequestBodyBytes = 256;
-            o.ConfigureAgent = (_, agent) =>
+            o.ConfigureTurn = turn =>
             {
-                agent.Tools = [AIFunctionFactory.Create(() => "12:00", "clock", "Tells the time.")];
+                turn.Agent.Tools = [AIFunctionFactory.Create(() => "12:00", "clock", "Tells the time.")];
                 return ValueTask.CompletedTask;
             };
         });

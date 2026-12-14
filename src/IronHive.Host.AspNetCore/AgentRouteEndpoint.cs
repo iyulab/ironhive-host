@@ -13,8 +13,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace IronHive.Host.AspNetCore;
 
 /// <summary>
-/// The route's request handling, in the order a refusal must come: the site, the media type, the size, the request's shape,
-/// the conversation - and only then a turn. Authorization runs before all of it, in the app's middleware.
+/// The route's request handling, in the order a refusal must come: the site, the media type, the size, the request's shape
+/// (with the page's tool declarations), the host's setup, the conversation - and only then a turn. Authorization runs before all of it, in the app's middleware.
 /// </summary>
 internal sealed partial class AgentRouteEndpoint(AgentRouteOptions options)
 {
@@ -77,7 +77,35 @@ internal sealed partial class AgentRouteEndpoint(AgentRouteOptions options)
             return;
         }
 
-        var declarations = (request.HostTools ?? []).Where(t => t is not null).ToArray();
+        // The host's setup sees declarations already checked (named, unique, within the limits): a duplicate it removed once
+        // must not stay offered under its twin, and a null name must not reach the host's code
+        try
+        {
+            _ = HostToolDeclarations.Build(request.HostTools, []);
+        }
+        catch (InvalidHostToolsException ex)
+        {
+            await RefuseAsync(context, StatusCodes.Status400BadRequest, ErrorCodes.InvalidHostTools, ex.Message);
+            return;
+        }
+
+        // The host's setup runs outside the turn's failure handling: its exception is the app's, not the model service's
+        var agentOptions = new AgentOptions();
+        var setup = new AgentTurnSetup(context, agentOptions, [.. request.HostTools ?? []], answering);
+        try
+        {
+            if (options.ConfigureTurn is { } configure)
+            {
+                await configure(setup);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The page went away while the host was setting up: nobody reads an answer
+            return;
+        }
+
+        var declarations = setup.HostTools.Where(t => t is not null).ToArray();
         IReadOnlyList<ChatMessage> messages;
         try
         {
@@ -90,17 +118,21 @@ internal sealed partial class AgentRouteEndpoint(AgentRouteOptions options)
             return;
         }
 
+        // The client factory, like the setup, is the app's code; it runs once the conversation is accepted
+        IChatClient client;
+        try
+        {
+            client = options.ChatClient!(context).AsBuilder().UseFunctionInvocation().Build();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
         var events = new List<ServerEvent>();
         IAgentLoop loop;
         try
         {
-            var agentOptions = new AgentOptions();
-            if (options.ConfigureAgent is { } configure)
-            {
-                await configure(context, agentOptions);
-            }
-
-            var client = options.ChatClient!(context).AsBuilder().UseFunctionInvocation().Build();
             loop = new AgentLoop(client, agentOptions);
             await loop.InitializeHistoryAsync(messages, cancellationToken);
 
