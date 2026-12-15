@@ -5,7 +5,7 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to 0.x pre-1.0 versioning (breaking changes are expected).
 
-## [Unreleased]
+## 0.92.0 — 2026-12-15
 
 ### Added
 - **An agent route can offer each caller only the page tools that caller may use.** `AgentRouteOptions.ConfigureTurn` receives an `AgentTurnSetup` with the request (`HttpContext`, so the route values of a route about one resource), the turn's `Agent` options, the page's declared `HostTools` (a tool removed there is not offered to the model, and an answer to an open call of it is refused with `invalid_history`) and `IsAnswer`. The README shows how to refuse a caller for one resource before the body is read (an endpoint filter on the route) and how a page ends a waiting turn with its own words without a model call.
