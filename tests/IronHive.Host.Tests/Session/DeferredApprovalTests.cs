@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
 using AwesomeAssertions;
+using IronHive.Agent.Invocation;
 using IronHive.Agent.Loop;
 using IronHive.Agent.Mode;
 using IronHive.Cli.Infrastructure;
@@ -491,6 +492,55 @@ public sealed class DeferredApprovalTests : IDisposable
 
         chunks.First(c => c.ToolResult is not null).ToolResult!.Success.Should().BeFalse();
         (await StoredOutcomeAsync(p, ct))!.Outcome!.Status.Should().Be(outcome);
+    }
+
+    [Theory]
+    [InlineData("no such note", false, "failed")]
+    [InlineData("saved", true, "finished")]
+    public async Task AnApprovedCall_IsJudgedByTheHostsOwnFailureRule(string returned, bool success, string outcome)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var p = await StartAsync(TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(5), recorded: true, ct);
+        var pipeline = HostChatPipeline.CreateToolInvocationPipeline(policy: null, options: new ToolInvocationOptions
+        {
+            FailureOf = r => r?.ToString() is { } text && text.StartsWith("no such", StringComparison.Ordinal) ? text : null,
+        });
+        var tools = new List<AITool> { AIFunctionFactory.Create((string text) => returned, "write_note") };
+
+        var chunks = new List<AgentResponseChunk>();
+        await foreach (var chunk in DeferredApprovalTurn.RunAsync(p.Loop, Approved(Wait()), p.Bridge, p.Recorder, tools, pipeline, ct))
+        {
+            chunks.Add(chunk);
+        }
+
+        chunks.First(c => c.ToolResult is not null).ToolResult!.Success.Should().Be(success);
+        (await StoredOutcomeAsync(p, ct))!.Outcome!.Status.Should().Be(outcome);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task AnApprovedCallWhoseArgumentsDoNotBind_IsNotRun(bool piped, bool missing)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var p = await StartAsync(TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(5), recorded: true, ct);
+        var ran = false;
+        var tools = new List<AITool> { AIFunctionFactory.Create((int count) => { ran = true; return count; }, "write_note") };
+        var wait = Wait() with { Arguments = missing ? JsonSerializer.SerializeToElement(new { }) : JsonSerializer.SerializeToElement(new { count = "ten" }) };
+
+        var chunks = new List<AgentResponseChunk>();
+        await foreach (var chunk in DeferredApprovalTurn.RunAsync(p.Loop, Approved(wait), p.Bridge, p.Recorder, tools, piped ? p.Pipeline : null, ct))
+        {
+            chunks.Add(chunk);
+        }
+
+        ran.Should().BeFalse();
+        var result = chunks.First(c => c.ToolResult is not null).ToolResult!;
+        result.Success.Should().BeFalse();
+        result.RefusalKind.Should().Be(ToolCallRefusalKind.InvalidArguments);
+        (await StoredOutcomeAsync(p, ct))!.Outcome!.Status.Should().Be("not_run");
     }
 
     [Fact]

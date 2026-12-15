@@ -1,5 +1,6 @@
 using System.Text.Json;
 using AwesomeAssertions;
+using IronHive.Agent.Mode;
 using IronHive.Host.Tools;
 using Microsoft.Extensions.AI;
 
@@ -46,18 +47,6 @@ public class ResilientFunctionInvokerTests
         }
     }
 
-    private sealed class JsonFailureFunction : AIFunction
-    {
-        public override string Name => "edit_file";
-
-        protected override ValueTask<object?> InvokeCoreAsync(
-            AIFunctionArguments arguments,
-            CancellationToken cancellationToken)
-        {
-            throw new JsonException("Unexpected character at position 3.");
-        }
-    }
-
     private static FunctionInvocationContext ContextFor(AIFunction function) =>
         new()
         {
@@ -69,9 +58,10 @@ public class ResilientFunctionInvokerTests
     {
         var invoker = ResilientFunctionInvoker.Create();
         var result = await invoker(ContextFor(function), CancellationToken.None);
-        result.Should().BeOfType<string>(
-            because: "marshaller failures must be rendered as a model-actionable string, not rethrown");
-        return (string)result!;
+        var refusal = result.Should().BeOfType<ToolCallRefusal>(
+            because: "the tool did not run, so the call must not read as completed").Subject;
+        refusal.Kind.Should().Be(ToolCallRefusalKind.InvalidArguments);
+        return refusal.Message;
     }
 
     [Fact]
@@ -118,28 +108,47 @@ public class ResilientFunctionInvokerTests
             because: "the .NET-jargon phrasing does not drive self-correction on small models");
     }
 
-    [Fact]
-    public async Task ArgumentExceptionWithoutParameterName_FallsBackToGenericDirective()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AValueThatDoesNotConvert_IsRefusedByName_AndTheToolDoesNotRun(bool asJson)
     {
-        // ParamName is the marshaller-emitted literal "arguments" (not a code symbol),
-        // routed through a const so CA1507 doesn't flag it as a refactor target.
-        var fn = new ThrowingFunction("read_file",
-            new ArgumentException("invalid argument shape", paramName: MarshallerParamName));
-        var directive = await InvokeAndGetDirectiveAsync(fn);
+        var ran = false;
+        var fn = AIFunctionFactory.Create((int count) => { ran = true; return count; }, "repeat");
+        var context = ContextFor(fn);
+        context.Arguments["count"] = asJson ? JsonSerializer.SerializeToElement("ten") : "ten";
 
-        directive.Should().Contain("read_file");
-        directive.Should().Contain("invalid argument shape",
-            because: "when no parameter name is parseable the underlying detail must still reach the model");
+        var result = await ResilientFunctionInvoker.Create()(context, TestContext.Current.CancellationToken);
+
+        var refusal = result.Should().BeOfType<ToolCallRefusal>().Subject;
+        refusal.Kind.Should().Be(ToolCallRefusalKind.InvalidArguments);
+        refusal.Message.Should().Contain("repeat").And.Contain("'count' (integer)");
+        ran.Should().BeFalse();
     }
 
     [Fact]
-    public async Task JsonException_DirectiveExplainsParseFailureWithToolName()
+    public async Task AJsonExceptionTheToolBodyThrows_IsTheToolsFailure_NotARefusal()
     {
-        var directive = await InvokeAndGetDirectiveAsync(new JsonFailureFunction());
+        // The arguments bound and the tool ran: reading it as «not run» would invite the caller to run it again.
+        var fn = AIFunctionFactory.Create((int count) => count > 0 ? throw new JsonException("settings.json is not valid JSON") : count, "load_settings");
+        var context = ContextFor(fn);
+        context.Arguments["count"] = 1;
 
-        directive.Should().Contain("edit_file");
-        directive.Should().Contain("JSON",
-            because: "the parse-failure case must name the failure type so the model picks the right corrective action");
+        Func<Task> action = async () => await ResilientFunctionInvoker.Create()(context, CancellationToken.None);
+
+        (await action.Should().ThrowAsync<JsonException>()).WithMessage("settings.json*");
+    }
+
+    [Fact]
+    public async Task AnArgumentExceptionTheToolBodyThrowsAboutItsOwnArguments_IsTheToolsFailure()
+    {
+        // Same ParamName as the marshaller's, without its sentence: a body that checks a parameter it calls «arguments».
+        var fn = new ThrowingFunction("run_command",
+            new ArgumentException("invalid argument shape", paramName: MarshallerParamName));
+
+        Func<Task> action = async () => await ResilientFunctionInvoker.Create()(ContextFor(fn), CancellationToken.None);
+
+        await action.Should().ThrowAsync<ArgumentException>().Where(ex => ex.ParamName == MarshallerParamName);
     }
 
     [Fact]
@@ -168,7 +177,7 @@ public class ResilientFunctionInvokerTests
             (context, ct) => context.Function.InvokeAsync(context.Arguments, ct),
             CancellationToken.None);
 
-        result.Should().Be(await InvokeAndGetDirectiveAsync(fn),
+        result!.ToString().Should().Be(await InvokeAndGetDirectiveAsync(fn),
             because: "the delegate and the middleware share one implementation");
     }
 

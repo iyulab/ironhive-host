@@ -653,18 +653,18 @@ var client = new TokenBudgetChatClient(
 
 ### ResilientFunctionInvoker
 
-Converts the marshaller-level `ArgumentException` (missing/malformed tool arguments) and `JsonException` a tool invocation raises into model-actionable procedural error strings, enabling small quantized models to self-correct without aborting the stream. It comes in two forms with one implementation.
+Answers a tool call whose arguments do not bind (a required parameter missing, a value that does not convert to the parameter's type) with a `ToolCallRefusal` (`InvalidArguments`) the model can act on, instead of the marshaller's exception, enabling small quantized models to self-correct without aborting the stream. The call counts as not run: the loop reports `Success = false` and `tool_end` carries `refusal: "invalid_arguments"`. An exception the tool's own body throws is not touched, whatever its type: that call ran, and failed. It comes in two forms with one implementation.
 
 With `IronHive.Agent`'s tool invocation pipeline, add `ResilientArgumentsMiddleware` as the last step, so it sits directly around the tool (this is what the CLI does):
 
 ```csharp
 var pipeline = new ToolInvocationPipeline(
 [
-    new InvalidArgumentsMiddleware(),          // unparseable or missing required arguments: refused before the tool runs
+    new RepeatedErrorGuardMiddleware(),        // outermost: the same failure or refusal three times in a row ends the request
+    new InvalidArgumentsMiddleware(),          // arguments the tool cannot take: refused before the gate
     new RepeatedCallGuardMiddleware(),
-    new RepeatedErrorGuardMiddleware(),
     new ApprovalGateMiddleware(modeToolFilter, approvalService),
-    new ResilientArgumentsMiddleware(),            // parsed arguments that do not fit the tool: recovery directive
+    new ResilientArgumentsMiddleware(),            // the same refusal when the step above is turned off
 ]);
 var client = new TokenBudgetChatClient(innerClient)
     .AsBuilder()
@@ -683,7 +683,7 @@ var client = innerClient
     .Build();
 ```
 
-When the model sends a tool call with a missing required parameter, instead of throwing and aborting, the step returns a numbered recovery directive telling the model exactly what is missing, where to find the value, and explicitly forbidding the empty-args retry pattern. It does not overlap with `InvalidArgumentsMiddleware`: that step refuses a call whose arguments text could not be parsed at all, before the tool runs; this one answers arguments that were parsed but do not fit the tool's parameters, which only shows when the tool is invoked. Behind a `RepeatedCallGuardMiddleware`, a model that keeps sending the same empty arguments is refused after three directives.
+When the model sends a tool call with a missing required parameter, instead of throwing and aborting, the step returns a numbered recovery directive telling the model exactly what is missing, where to find the value, and explicitly forbidding the empty-args retry pattern. `InvalidArgumentsMiddleware`, first in the pipeline, refuses the same calls before the permission gate; this step is what answers them when that one is turned off (`ToolInvocationOptions.RefuseInvalidArguments = false`) or there is no pipeline.
 
 ### AgentServerRunner / AgentHttpRunner
 

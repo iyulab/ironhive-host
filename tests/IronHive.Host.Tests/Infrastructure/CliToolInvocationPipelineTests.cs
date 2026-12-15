@@ -29,10 +29,10 @@ public class CliToolInvocationPipelineTests
             Substitute.For<IToolCallPolicy>(), approvalService: null, loggerFactory: null);
 
         pipeline.InvocationMiddleware.Select(m => m.GetType()).Should().Equal(
+            typeof(RepeatedErrorGuardMiddleware),
             typeof(InvalidArgumentsMiddleware),
             typeof(RepeatedCallGuardMiddleware),
             typeof(RepeatedResultGuardMiddleware),
-            typeof(RepeatedErrorGuardMiddleware),
             typeof(ApprovalGateMiddleware),
             typeof(ResilientArgumentsMiddleware));
     }
@@ -108,8 +108,10 @@ public class CliToolInvocationPipelineTests
 
         filter.Received(1).Evaluate("read_file", Arg.Any<IDictionary<string, object?>?>());
         var result = inner.ToolResults.Should().ContainSingle().Subject;
-        result.Exception.Should().BeNull("the marshaller error is answered with a directive, not reported as a failure");
-        result.Result.Should().BeOfType<string>().Which.Should().Contain("required parameter 'path'");
+        result.Exception.Should().BeNull("the marshaller error is answered with a refusal the model can act on, not thrown");
+        var refusal = result.Result.Should().BeOfType<ToolCallRefusal>().Subject;
+        refusal.Kind.Should().Be(ToolCallRefusalKind.InvalidArguments);
+        refusal.Message.Should().Contain("required parameter 'path'");
     }
 
     [Fact]
@@ -133,7 +135,7 @@ public class CliToolInvocationPipelineTests
     }
 
     [Fact]
-    public async Task DecoratedClient_AModelRetryingTheSameEmptyArguments_GetsThreeDirectives_ThenARefusal_AndTheSecondRefusalEndsTheRequest()
+    public async Task DecoratedClient_AModelRetryingTheSameEmptyArguments_GetsTwoDirectives_AndTheThirdTimeEndsTheRequest()
     {
         var tool = new MissingPathFunction();
         var inner = new ScriptedChatClient(new FunctionCallContent("c", "read_file", new Dictionary<string, object?>()), times: 5);
@@ -141,14 +143,12 @@ public class CliToolInvocationPipelineTests
 
         var response = await client.GetResponseAsync("go", new ChatOptions { Tools = [tool] }, TestContext.Current.CancellationToken);
 
-        tool.Invocations.Should().Be(3, "the fourth identical call is not run");
-        // The model last saw three directives and one refusal; re-issuing the call after that refusal ended the request
-        // (MaxRefusedRepeats, IronHive.Agent 0.41) instead of asking the model again.
-        inner.ToolResults.Should().HaveCount(4);
-        inner.ToolResults.Take(3).Should().AllSatisfy(r => r.Result.Should().BeOfType<string>().Which.Should().Contain("required parameter 'path'"));
-        inner.ToolResults[3].Result.Should().BeOfType<ToolCallRefusal>().Which.Kind.Should().Be(ToolCallRefusalKind.RepeatedCall);
+        tool.Invocations.Should().Be(3);
+        inner.ToolResults.Should().HaveCount(2, "the third identical failure ends the request instead of asking the model again");
+        inner.ToolResults.Should().AllSatisfy(r => r.Result.Should().BeOfType<ToolCallRefusal>()
+            .Which.Message.Should().Contain("required parameter 'path'"));
         response.Messages[^1].Contents.OfType<FunctionResultContent>().Single().Result
-            .Should().BeOfType<ToolCallRefusal>().Which.Kind.Should().Be(ToolCallRefusalKind.RepeatedCall);
+            .Should().BeOfType<ToolCallRefusal>().Which.Kind.Should().Be(ToolCallRefusalKind.RepeatedError);
     }
 
     private const string TextWrittenCall =

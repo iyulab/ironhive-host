@@ -505,7 +505,7 @@ public class GpuStackConfig
 /// <b>MaximumConsecutiveErrorsPerRequest</b> caps how many back-to-back tool errors are
 /// tolerated before the framework aborts. With <see cref="Tools.ResilientArgumentsMiddleware"/>
 /// (or <see cref="Tools.ResilientFunctionInvoker"/>) installed this is rarely hit (argument errors
-/// are converted to actionable strings), but it remains a backstop. In the CLI, the tool invocation
+/// are answered with a refusal the model can act on), but it remains a backstop. In the CLI, the tool invocation
 /// pipeline also ends the turn when the same tool fails with the same error three times in a row;
 /// raising this cap does not raise that limit.
 /// </para>

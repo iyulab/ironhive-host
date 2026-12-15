@@ -4,7 +4,7 @@ namespace IronHive.Host.Tools;
 
 /// <summary>
 /// Factory for the canonical M.E.AI <c>FunctionInvoker</c> delegate that converts
-/// marshaller-level exceptions into model-actionable error strings, enabling small/quantized
+/// marshaller-level exceptions into model-actionable refusals, enabling small/quantized
 /// local models to self-correct empty-args / malformed-args tool calls.
 /// </summary>
 /// <remarks>
@@ -20,9 +20,9 @@ namespace IronHive.Host.Tools;
 /// <para>
 /// <b>What this does:</b> Runs every tool invocation through <see cref="ResilientArgumentsMiddleware"/>,
 /// which converts the marshaller exception into a procedural recovery directive the model can act on.
-/// Because the delegate returns a string instead of throwing, M.E.AI synthesizes a
-/// <see cref="FunctionResultContent"/> and feeds it back to the model as the next-turn
-/// input. The model gets up to MaximumIterationsPerRequest rounds to self-correct.
+/// Because the delegate returns a <see cref="IronHive.Agent.Mode.ToolCallRefusal"/> instead of throwing, M.E.AI
+/// synthesizes a <see cref="FunctionResultContent"/> and feeds it back to the model as the next-turn input, and an agent
+/// loop reports the call as not successful. The model gets up to MaximumIterationsPerRequest rounds to self-correct.
 /// </para>
 /// <para>
 /// <b>Which form to use:</b> this delegate is for a plain <c>UseFunctionInvocation</c> client, where it is the

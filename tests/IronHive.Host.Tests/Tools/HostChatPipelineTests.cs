@@ -19,11 +19,11 @@ public sealed class HostChatPipelineTests
         var unattended = HostChatPipeline.CreateToolInvocationPipeline(policy: null);
 
         gated.InvocationMiddleware.Select(m => m.GetType()).Should().Equal(
-            typeof(InvalidArgumentsMiddleware), typeof(RepeatedCallGuardMiddleware), typeof(RepeatedResultGuardMiddleware),
-            typeof(RepeatedErrorGuardMiddleware), typeof(ApprovalGateMiddleware), typeof(ResilientArgumentsMiddleware));
+            typeof(RepeatedErrorGuardMiddleware), typeof(InvalidArgumentsMiddleware), typeof(RepeatedCallGuardMiddleware),
+            typeof(RepeatedResultGuardMiddleware), typeof(ApprovalGateMiddleware), typeof(ResilientArgumentsMiddleware));
         unattended.InvocationMiddleware.Select(m => m.GetType()).Should().Equal(
-            typeof(InvalidArgumentsMiddleware), typeof(RepeatedCallGuardMiddleware), typeof(RepeatedResultGuardMiddleware),
-            typeof(RepeatedErrorGuardMiddleware), typeof(ResilientArgumentsMiddleware));
+            typeof(RepeatedErrorGuardMiddleware), typeof(InvalidArgumentsMiddleware), typeof(RepeatedCallGuardMiddleware),
+            typeof(RepeatedResultGuardMiddleware), typeof(ResilientArgumentsMiddleware));
     }
 
     // compaction.maxContextTokens: the window a user declares for a model whose provider reports none (a gateway). The

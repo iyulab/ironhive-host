@@ -88,15 +88,15 @@ public static class HostChatPipeline
     /// <summary>
     /// The steps every tool call goes through, outermost first:
     /// <list type="number">
-    /// <item><see cref="InvalidArgumentsMiddleware"/> — a call whose arguments could not be parsed, or that leaves out a required one, is not run.</item>
+    /// <item><see cref="RepeatedErrorGuardMiddleware"/> — the same error three times in a row ends the turn with a result; a call refused for its arguments counts.</item>
+    /// <item><see cref="InvalidArgumentsMiddleware"/> — a call whose arguments could not be parsed, that leaves out a required one, or whose value does not convert is not run.</item>
     /// <item><see cref="RepeatedCallGuardMiddleware"/> — the same call after three successful runs in a row is not run.</item>
     /// <item><see cref="RepeatedResultGuardMiddleware"/> — the same result on a third separate visit ends the turn with the cause.</item>
-    /// <item><see cref="RepeatedErrorGuardMiddleware"/> — the same error three times in a row ends the turn with a result.</item>
     /// <item><see cref="ApprovalGateMiddleware"/> — Planning mode, then the permission rules and the approval prompt (Allow / Deny / Ask).</item>
-    /// <item><see cref="ResilientArgumentsMiddleware"/> — arguments that do not bind become a recovery directive.</item>
+    /// <item><see cref="ResilientArgumentsMiddleware"/> — the same refusal for arguments that do not bind, with a recovery directive, when the step above is turned off.</item>
     /// </list>
     /// The loop guards sit in front of the gate so the user is never asked to approve a call that would be refused
-    /// anyway; the resilient step sits directly around the tool, so the error guard only counts errors it lets through.
+    /// anyway; the resilient step sits directly around the tool.
     /// </summary>
     /// <param name="policy">
     /// The permission rules the approval gate applies. Null leaves the gate out — for an unattended host that runs every
@@ -118,10 +118,10 @@ public static class HostChatPipeline
         options ??= new ToolInvocationOptions();
         List<IToolInvocationMiddleware> steps =
         [
+            new RepeatedErrorGuardMiddleware(options, loggerFactory?.CreateLogger<RepeatedErrorGuardMiddleware>()),
             new InvalidArgumentsMiddleware(options, loggerFactory?.CreateLogger<InvalidArgumentsMiddleware>()),
             new RepeatedCallGuardMiddleware(options, loggerFactory?.CreateLogger<RepeatedCallGuardMiddleware>()),
             new RepeatedResultGuardMiddleware(options, loggerFactory?.CreateLogger<RepeatedResultGuardMiddleware>()),
-            new RepeatedErrorGuardMiddleware(options, loggerFactory?.CreateLogger<RepeatedErrorGuardMiddleware>()),
         ];
         if (policy is not null)
         {

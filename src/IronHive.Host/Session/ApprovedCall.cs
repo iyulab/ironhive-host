@@ -15,6 +15,8 @@ namespace IronHive.Host.Session;
 /// </summary>
 internal static class ApprovedCall
 {
+    private static readonly InvalidArgumentsMiddleware ArgumentCheck = new();
+
     // Unconfirmed: the call failed in a way that leaves open what it did - a time limit, a lost connection
     public sealed record Ran(
         object? Result, string Output, bool IsError, bool AwaitingInput = false, ToolCallRefusalKind? Refusal = null,
@@ -67,15 +69,19 @@ internal static class ApprovedCall
                     : arguments;
                 context.Arguments = new AIFunctionArguments(approved);
                 using var live = LiveInvocation.Enter(context);
-                result = await function.InvokeAsync(context.Arguments, cancellationToken);
+                // No pipeline to refuse arguments the tool cannot take: without this the marshaller's exception would read as
+                // a call that ran and failed
+                result = await ArgumentCheck.InvokeAsync(
+                    context, (call, token) => function.InvokeAsync(call.Arguments, token), cancellationToken);
             }
 
             // The call may have been released while the server's question to the person was open: what came back is then a
             // placeholder, not the tool's result
             var released = bridge.IsAwaitingInput(wait.ToolUseId);
-            // Judged as the loop judges a live call: a failure can also come back as a value (an MCP result with isError)
+            // Judged as the loop judges a live call: a failure can also come back as a value (an MCP result with isError, or
+            // whatever the host's FailureOf recognises)
             var failed = ToolCallResultFactory.Extract(
-                [context.CallContent], [new FunctionResultContent(wait.ToolUseId, result)])[0].Success == false;
+                [context.CallContent], [new FunctionResultContent(wait.ToolUseId, result)], pipeline?.Options)[0].Success == false;
             return new Ran(result, Describe(result), released || failed, released, (result as ToolCallRefusal)?.Kind);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
