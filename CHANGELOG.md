@@ -16,6 +16,7 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
 
 ### Dependencies
 - Re-pinned sibling package(s) `TokenMeter` 0.18.0 -> 0.19.0.
+- Re-pinned sibling package(s) `IronHive.Agent` 0.94.0 -> 0.95.0, `IronHive.Agent.Ironbees` 0.94.0 -> 0.95.0, `IronHive.DeepResearch` 0.94.0 -> 0.95.0.
 
 ## 0.91.0 — 2026-12-13
 
