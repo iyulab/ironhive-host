@@ -14,6 +14,9 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
 - **Breaking**: `AgentRouteOptions.ConfigureAgent(HttpContext, AgentOptions)` is replaced by `ConfigureTurn(AgentTurnSetup)`, which runs before the conversation is checked. Migration: `o.ConfigureAgent = (ctx, agent) => ...` becomes `o.ConfigureTurn = turn => ...` with `turn.HttpContext` and `turn.Agent`.
 - **Breaking** (by observation): an exception thrown by `ConfigureTurn` or by the `ChatClient` factory now reaches the app's exception handling (500 by default) instead of answering 502 with a model-service failure class - a host-side error such as a failed permission lookup was reported as the model service's `auth` failure.
 
+### Dependencies
+- Re-pinned sibling package(s) `TokenMeter` 0.18.0 -> 0.19.0.
+
 ## 0.91.0 — 2026-12-13
 
 ### Added
