@@ -5,6 +5,12 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to 0.x pre-1.0 versioning (breaking changes are expected).
 
+## [Unreleased]
+
+### Added
+- **An agent route can show the model the resource's current state without putting it in the system text.** `AgentTurnSetup.Context` (`IList<AIContent>`, filled in `ConfigureTurn`) is one user message in front of the conversation, after the system text, in every model call of the turn; the conversation the page gets back does not hold it. Text that other people wrote is read as data there, not as the host's instructions.
+- **An agent route can tell the page why its own model connection refused.** `AgentRouteOptions.ClassifyFailure` turns an exception of the turn into an `AgentRouteFailure` (code, status, optional text); null leaves it to the route's classes. `AgentRouteErrorCodes.Refused` (`refused`) is the code for a refusal by the host's policy, so a page can ask the user to rephrase. Such an exception answered `unknown` 502 before, and still does without the option.
+
 ## 0.92.0 — 2026-12-15
 
 ### Added

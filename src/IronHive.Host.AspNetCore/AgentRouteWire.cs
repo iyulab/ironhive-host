@@ -28,13 +28,14 @@ public sealed record AgentRouteResponse(IReadOnlyList<ServerEvent> Events, IRead
 
 /// <summary>Why a request was refused or a turn failed.</summary>
 /// <param name="Code">A stable code: one of <see cref="AgentRouteErrorCodes"/>, <see cref="ErrorCodes.InvalidHistory"/>,
-/// <see cref="ErrorCodes.InvalidHostTools"/>, or the failure class of the model service (<see cref="ErrorCodes"/>).</param>
+/// <see cref="ErrorCodes.InvalidHostTools"/>, the failure class of the model service (<see cref="ErrorCodes"/>), or the code the
+/// host gave the failure (<see cref="AgentRouteOptions.ClassifyFailure"/>).</param>
 /// <param name="Message">A text for the page. It never carries the model service's own message.</param>
 public sealed record AgentRouteError(
     [property: JsonPropertyName("code")] string Code,
     [property: JsonPropertyName("message")] string Message);
 
-/// <summary>The codes an agent route adds to <see cref="ErrorCodes"/> for a request it refuses before any turn.</summary>
+/// <summary>The codes an agent route adds to <see cref="ErrorCodes"/>.</summary>
 public static class AgentRouteErrorCodes
 {
     /// <summary>The request did not come from the route's own site.</summary>
@@ -49,4 +50,8 @@ public static class AgentRouteErrorCodes
     /// <summary>The body is not a request the route takes: malformed JSON, an unknown field, or not exactly one of
     /// <c>content</c> and <c>results</c>.</summary>
     public const string InvalidRequest = "invalid_request";
+
+    /// <summary>The host's own policy refused what was asked; asking in other words can pass, sending it again does not. The route
+    /// never answers it by itself: a host's <see cref="AgentRouteOptions.ClassifyFailure"/> does.</summary>
+    public const string Refused = "refused";
 }

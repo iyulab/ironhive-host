@@ -54,11 +54,49 @@ public sealed class AgentRouteOptions
     /// </summary>
     public Func<AgentTurnSetup, ValueTask>? ConfigureTurn { get; set; }
 
+    /// <summary>
+    /// Names the failure of a turn whose model connection threw: the code and status the page gets. Asked before the route's
+    /// own classes; null leaves the exception to them. For a <see cref="ChatClient"/> with a policy of its own - a guard that
+    /// refuses a request, a limit it enforces - whose exceptions would read as <c>unknown</c> otherwise. The exception is
+    /// logged either way. Not asked when the page went away, or for the host's own code
+    /// (<see cref="ConfigureTurn"/>, the <see cref="ChatClient"/> factory), whose exceptions reach the app.
+    /// </summary>
+    public Func<Exception, AgentRouteFailure?>? ClassifyFailure { get; set; }
+
     /// <summary>The largest request body the route reads, in bytes; a larger one is refused with 413.</summary>
     public long MaxRequestBodyBytes { get; set; } = DefaultMaxRequestBodyBytes;
 
     /// <summary>The bounds on the conversation a page sends.</summary>
     public ClientHistoryLimits HistoryLimits { get; set; } = new();
+}
+
+/// <summary>How a failed turn is answered (<see cref="AgentRouteOptions.ClassifyFailure"/>).</summary>
+public sealed record AgentRouteFailure
+{
+    /// <summary>Creates the answer to a failed turn.</summary>
+    /// <param name="code">The code the page reads: one of <see cref="ErrorCodes"/> or <see cref="AgentRouteErrorCodes"/>
+    /// (<see cref="AgentRouteErrorCodes.Refused"/> for a refusal by the host's policy), or the host's own.</param>
+    /// <param name="statusCode">The HTTP status, 400 to 599.</param>
+    /// <param name="message">A text for the page; null for the route's general one. It is sent as it is, so keep the model
+    /// service's own words out of it.</param>
+    public AgentRouteFailure(string code, int statusCode, string? message = null)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(code);
+        ArgumentOutOfRangeException.ThrowIfLessThan(statusCode, 400);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(statusCode, 599);
+        Code = code;
+        StatusCode = statusCode;
+        Message = message;
+    }
+
+    /// <summary>The code the page reads.</summary>
+    public string Code { get; }
+
+    /// <summary>The HTTP status.</summary>
+    public int StatusCode { get; }
+
+    /// <summary>A text for the page, or null for the route's general one.</summary>
+    public string? Message { get; }
 }
 
 /// <summary>What <see cref="AgentRouteOptions.ConfigureTurn"/> sets up for one request.</summary>
@@ -84,6 +122,14 @@ public sealed class AgentTurnSetup
     /// what the page itself does, which its own endpoints still check.
     /// </summary>
     public IList<HostToolDeclaration> HostTools { get; }
+
+    /// <summary>
+    /// What the host shows the model for this turn - the current state of the resource the route is about. The model reads it
+    /// as one user message in front of the conversation, after the system text, in every call of the turn. It is data, not
+    /// instructions: text other people wrote belongs here and not in the system text. The conversation the page gets back does
+    /// not hold it, so add the current state on every request, an answer (<see cref="IsAnswer"/>) included.
+    /// </summary>
+    public IList<AIContent> Context { get; } = [];
 
     /// <summary>The request answers open calls (<c>results</c>) rather than starting a turn (<c>content</c>).</summary>
     public bool IsAnswer { get; }

@@ -123,6 +123,10 @@ internal sealed partial class AgentRouteEndpoint(AgentRouteOptions options)
         try
         {
             client = options.ChatClient!(context).AsBuilder().UseFunctionInvocation().Build();
+            if (setup.Context.Count > 0)
+            {
+                client = new TurnContextChatClient(client, [.. setup.Context]);
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -159,6 +163,25 @@ internal sealed partial class AgentRouteEndpoint(AgentRouteOptions options)
         catch (Exception ex)
         {
             // The class reaches the page; the service's own words (which may name it, its keys' scope, its limits) stay here
+            AgentRouteFailure? failure;
+            try
+            {
+                failure = options.ClassifyFailure?.Invoke(ex);
+            }
+            catch
+            {
+                // The host's classification failed: its exception goes to the app, and the one it was asked about to the log
+                LogTurnFailed(logger, ErrorCodes.Unknown, ex);
+                throw;
+            }
+
+            if (failure is not null)
+            {
+                LogTurnFailed(logger, failure.Code, ex);
+                await RefuseAsync(context, failure.StatusCode, failure.Code, failure.Message ?? $"The turn failed ({failure.Code}).");
+                return;
+            }
+
             var code = TurnFailures.ToErrorEvent(ex, Classifier).Code ?? ErrorCodes.Unknown;
             LogTurnFailed(logger, code, ex);
             await RefuseAsync(context, StatusFor(code), code, $"The model service failed ({code}).");

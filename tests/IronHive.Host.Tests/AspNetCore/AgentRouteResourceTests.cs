@@ -219,4 +219,93 @@ public sealed class AgentRouteResourceTests : IAsyncDisposable
         model.Requests.Should().ContainSingle();
         model.Requests[0].Should().Contain(m => m.Role == ChatRole.Assistant && m.Text == "Done - I moved the card.");
     }
+
+    [Fact]
+    public async Task TheHostsContext_IsAUserMessageBeforeTheConversation_InEveryCall_AndNotInTheHistoryReturned()
+    {
+        var model = new ScriptedChatClient(
+            ScriptedChatClient.Calls(("s1", "count_cards")),
+            ScriptedChatClient.Calls(("c1", "read_board")),
+            ScriptedChatClient.Says("Three."));
+        var state = "board v1";
+        await Start(model, o => o.ConfigureTurn = turn =>
+        {
+            turn.Agent.SystemPrompt = "You help with a board.";
+            turn.Agent.Tools = [AIFunctionFactory.Create(() => 3, "count_cards")];
+            turn.Context.Add(new TextContent(state));
+            return ValueTask.CompletedTask;
+        });
+
+        var (_, waiting) = await Post("b1", $$"""{"history":[{"role":"user","text":"Hi"},{"role":"assistant","text":"Hello."}],"content":"How many?","host_tools":[{{ReadBoard}}]}""");
+        state = "board v2";
+        var (status, done) = await Post("b1", $$"""{"history":{{waiting!["history"]!.ToJsonString()}},"results":[{"call_id":"c1","output":"3 cards"}],"host_tools":[{{ReadBoard}}]}""");
+
+        status.Should().Be(HttpStatusCode.OK);
+        model.Requests.Should().HaveCount(3, "a server tool round, the page tool's call, and the answer");
+        model.Requests.Select(r => r[1].Text).Should().Equal("board v1", "board v1", "board v2");
+        model.Requests.Should().AllSatisfy(r =>
+        {
+            r[0].Role.Should().Be(ChatRole.System);
+            r[1].Role.Should().Be(ChatRole.User, "what editors wrote is data, not instructions");
+            r[2].Text.Should().Be("Hi");
+            r.Count(m => m.Text.StartsWith("board v", StringComparison.Ordinal)).Should().Be(1);
+        });
+        waiting["history"]!.ToJsonString().Should().Contain("How many?").And.NotContain("board v");
+        done!["history"]!.ToJsonString().Should().Contain("Three.").And.NotContain("board v");
+    }
+
+    [Fact]
+    public async Task AFailureTheHostNames_ReachesThePageAsNamed_AndOthersKeepTheRoutesClasses()
+    {
+        await Start(new ThrowingChatClient(), o => o.ClassifyFailure = ex =>
+            ex is PromptRefusedException ? new AgentRouteFailure(AgentRouteErrorCodes.Refused, 422, "Please rephrase.") : null);
+
+        var (refusedStatus, refused) = await Post("b1", """{"content":"refuse"}""");
+        var (timeoutStatus, timeout) = await Post("b1", """{"content":"slow"}""");
+
+        refusedStatus.Should().Be(HttpStatusCode.UnprocessableEntity);
+        refused!["code"]!.GetValue<string>().Should().Be("refused");
+        refused["message"]!.GetValue<string>().Should().Be("Please rephrase.");
+        timeoutStatus.Should().Be(HttpStatusCode.GatewayTimeout);
+        timeout!["code"]!.GetValue<string>().Should().Be("timeout");
+    }
+
+    [Fact]
+    public async Task WithoutAClassification_TheHostsOwnException_IsUnknown_AndItsWordsStayInTheLog()
+    {
+        await Start(new ThrowingChatClient());
+
+        var (status, error) = await Post("b1", """{"content":"refuse"}""");
+
+        status.Should().Be(HttpStatusCode.BadGateway);
+        error!["code"]!.GetValue<string>().Should().Be("unknown");
+        error.ToJsonString().Should().NotContain("rule 7");
+    }
+
+    [Theory]
+    [InlineData(200)]
+    [InlineData(600)]
+    public void AFailure_IsAnsweredWithAnErrorStatus(int status)
+    {
+        var act = () => new AgentRouteFailure("refused", status);
+
+        act.Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    private sealed class PromptRefusedException() : Exception("Matched rule 7.");
+
+    private sealed class ThrowingChatClient : IChatClient
+    {
+        public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
+            throw (messages.Last().Text == "slow" ? new TimeoutException("slow") : new PromptRefusedException());
+
+        public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
+            throw (messages.Last().Text == "slow" ? new TimeoutException("slow") : new PromptRefusedException());
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+        public void Dispose()
+        {
+        }
+    }
 }
