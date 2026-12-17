@@ -5,7 +5,7 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to 0.x pre-1.0 versioning (breaking changes are expected).
 
-## [Unreleased]
+## 0.93.0 — 2026-12-18
 
 ### Added
 - **An agent route can show the model the resource's current state without putting it in the system text.** `AgentTurnSetup.Context` (`IList<AIContent>`, filled in `ConfigureTurn`) is one user message in front of the conversation, after the system text, in every model call of the turn; the conversation the page gets back does not hold it. Text that other people wrote is read as data there, not as the host's instructions.
@@ -19,6 +19,9 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
 ### Fixed
 - **An approved call run outside its turn is judged by the host's own `ToolInvocationOptions.FailureOf`**, as in a live turn. A result that rule counts as a failure was recorded as `finished`.
 - **An approved call run outside its turn, in a host without a tool pipeline, reads as not run when its arguments do not fit the tool** (`call_outcome` `not_run`, refusal `invalid_arguments`) instead of as run and failed.
+
+### Dependencies
+- Re-pinned sibling package(s) `TokenMeter` 0.19.0 -> 0.20.0.
 
 ## 0.92.0 — 2026-12-15
 
