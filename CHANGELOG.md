@@ -11,6 +11,15 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
 - **An agent route can show the model the resource's current state without putting it in the system text.** `AgentTurnSetup.Context` (`IList<AIContent>`, filled in `ConfigureTurn`) is one user message in front of the conversation, after the system text, in every model call of the turn; the conversation the page gets back does not hold it. Text that other people wrote is read as data there, not as the host's instructions.
 - **An agent route can tell the page why its own model connection refused.** `AgentRouteOptions.ClassifyFailure` turns an exception of the turn into an `AgentRouteFailure` (code, status, optional text); null leaves it to the route's classes. `AgentRouteErrorCodes.Refused` (`refused`) is the code for a refusal by the host's policy, so a page can ask the user to rephrase. Such an exception answered `unknown` 502 before, and still does without the option.
 
+### Changed
+- **Breaking** (by observation): **a model that keeps sending the same unusable arguments ends the request after three refusals** (a `RepeatedError` refusal) instead of going on until the iteration limit. `HostChatPipeline.CreateToolInvocationPipeline` puts `RepeatedErrorGuardMiddleware` first. Migration: a pipeline built by hand moves it before `InvalidArgumentsMiddleware`.
+- **Breaking**: `ResilientArgumentsMiddleware` and `ResilientFunctionInvoker` answer a call whose arguments do not bind with a `ToolCallRefusal` (`InvalidArguments`) instead of a plain string, so a tool that did not run no longer reads as completed (`tool_end` says `success: false`, `refusal: "invalid_arguments"`). Only a host that turns `RefuseInvalidArguments` off or uses a plain `UseFunctionInvocation` client sees it; the CLI already refused such calls earlier. Migration: code that tested the result with `is string` reads `ToolCallRefusal.Message`.
+- **Breaking** (by observation): a `JsonException`, or an `ArgumentException` about a parameter it calls `arguments`, thrown by a tool's own body is now that tool's failure. Both were answered as «could not parse the arguments», which told the model a call that had run should be sent again.
+
+### Fixed
+- **An approved call run outside its turn is judged by the host's own `ToolInvocationOptions.FailureOf`**, as in a live turn. A result that rule counts as a failure was recorded as `finished`.
+- **An approved call run outside its turn, in a host without a tool pipeline, reads as not run when its arguments do not fit the tool** (`call_outcome` `not_run`, refusal `invalid_arguments`) instead of as run and failed.
+
 ## 0.92.0 — 2026-12-15
 
 ### Added

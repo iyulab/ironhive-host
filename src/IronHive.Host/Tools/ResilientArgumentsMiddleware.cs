@@ -1,37 +1,36 @@
 using System.Text.Json;
 using IronHive.Agent.Invocation;
+using IronHive.Agent.Mode;
 using Microsoft.Extensions.AI;
 
 namespace IronHive.Host.Tools;
 
 /// <summary>
-/// A tool invocation step that turns a call whose arguments do not bind to the tool's parameters into a
-/// model-actionable recovery directive instead of a failed call — the <see cref="IToolInvocationMiddleware"/> form of
+/// A tool invocation step that answers a call whose arguments do not bind to the tool's parameters with a refusal
+/// (<see cref="ToolCallRefusalKind.InvalidArguments"/>) that tells the model how to recover, instead of an exception — the <see cref="IToolInvocationMiddleware"/> form of
 /// <see cref="ResilientFunctionInvoker"/> (both share this implementation).
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>What it handles:</b> the exceptions M.E.AI's parameter marshaller raises when the tool is invoked with arguments
-/// it cannot bind — an <see cref="ArgumentException"/> whose <see cref="ArgumentException.ParamName"/> is
-/// <c>"arguments"</c> (a required parameter is missing, typically from an empty arguments object) and a
-/// <see cref="JsonException"/> (a value does not convert to the parameter's type). The model receives a numbered
-/// procedure naming the missing parameter, where to look for its value, and what to do instead of retrying with the
-/// same arguments. Every other exception passes through unchanged. The directive is a plain string result, so a loop
-/// reports the call as completed and <see cref="RepeatedCallGuardMiddleware"/> counts it: a model that keeps sending
-/// the same empty arguments is refused after that guard's limit rather than looping until the iteration cap.
+/// <b>What it handles:</b> the exceptions raised when the tool is invoked with arguments it cannot bind, in which case the
+/// tool did not run: an <see cref="ArgumentException"/> saying a required parameter is missing (typically from an empty
+/// arguments object), and a value that does not convert to its parameter's type
+/// (<see cref="ToolArgumentConversion.FindUnconvertible"/> tells it apart). For a missing parameter the model receives a
+/// numbered procedure naming it, where to look for its value, and what to do instead of retrying with the same arguments.
+/// Every other exception passes through unchanged — also a <see cref="JsonException"/> or an
+/// <see cref="ArgumentException"/> the tool's own body throws: that call ran, and failed.
 /// </para>
 /// <para>
 /// <b>Relation to <see cref="InvalidArgumentsMiddleware"/>:</b> that step acts first, before the permission gate. It
-/// refuses a call whose arguments text could not be parsed (<see cref="FunctionCallContent.Exception"/> is set) or that
-/// leaves out a parameter the tool's schema marks required. Behind it, this step sees only what the schema check cannot:
-/// a value that does not convert to the parameter's type. With <see cref="ToolInvocationOptions.RefuseInvalidArguments"/>
-/// off, or under a plain <c>UseFunctionInvocation</c> client, a call with missing arguments also reaches the tool, and
-/// this step answers the marshaller's error with the directive.
+/// refuses a call whose arguments text could not be parsed (<see cref="FunctionCallContent.Exception"/> is set), that
+/// leaves out a parameter the tool's schema marks required, or whose value does not convert to the parameter's type. Behind it, this step has nothing left to answer.
+/// With <see cref="ToolInvocationOptions.RefuseInvalidArguments"/>
+/// off, or under a plain <c>UseFunctionInvocation</c> client, such a call reaches the tool, and this step answers the
+/// marshaller's error.
 /// </para>
 /// <para>
-/// <b>Placement:</b> register it last, so it sits directly around the tool. It catches what the rest of the pipeline
-/// throws below it (later steps and the result stage) as well as the tool itself, and
-/// <see cref="RepeatedErrorGuardMiddleware"/> placed before it only counts the errors it lets through.
+/// <b>Placement:</b> register it last, so it sits directly around the tool. <see cref="RepeatedErrorGuardMiddleware"/>
+/// placed before it counts the refusal, and ends the request when the model keeps sending the same arguments.
 /// </para>
 /// <para>
 /// <b>Directive shape:</b> a numbered procedure rather than a single .NET-flavoured retry sentence. A one-sentence
@@ -56,20 +55,19 @@ public sealed class ResilientArgumentsMiddleware : IToolInvocationMiddleware
         {
             return await next(context, cancellationToken);
         }
-        catch (ArgumentException ex) when (ex.ParamName == "arguments")
+        catch (ArgumentException ex) when (ex.ParamName == "arguments" && TryExtractMissingParameterName(ex.Message) is not null)
         {
-            // Marshaller validation failure. Extract the parameter name when present
-            // and synthesize a procedural recovery directive the model can act on.
-            var toolName = context.Function.Name;
-            var paramName = TryExtractMissingParameterName(ex.Message);
-            return paramName is not null
-                ? BuildMissingParameterDirective(toolName, paramName)
-                : BuildMalformedArgumentsDirective(toolName, ex.Message);
+            return new ToolCallRefusal(
+                ToolCallRefusalKind.InvalidArguments,
+                BuildMissingParameterDirective(context.Function.Name, TryExtractMissingParameterName(ex.Message)!));
         }
-        catch (JsonException ex)
+        catch (Exception ex) when (ex is JsonException or ArgumentException
+            && ToolArgumentConversion.FindUnconvertible(context.Function, context.Arguments) is { Count: > 0 })
         {
-            return $"Tool '{context.Function.Name}' could not parse the arguments JSON: {ex.Message}. " +
-                   $"Retry with a valid JSON object whose keys match the parameter schema.";
+            var mismatches = ToolArgumentConversion.FindUnconvertible(context.Function, context.Arguments);
+            return new ToolCallRefusal(
+                ToolCallRefusalKind.InvalidArguments,
+                BuildUnconvertibleDirective(context.Function.Name, mismatches));
         }
     }
 
@@ -90,15 +88,11 @@ public sealed class ResilientArgumentsMiddleware : IToolInvocationMiddleware
         "\n" +
         $"Do NOT retry '{toolName}' with the same empty arguments — that will fail again the same way.";
 
-    /// <summary>
-    /// Procedural recovery directive for the "marshaller raised but no parameter
-    /// name was parseable" fallback case. Same procedural shape, scoped to schema review
-    /// since the missing key is unknown.
-    /// </summary>
-    private static string BuildMalformedArgumentsDirective(string toolName, string detail) =>
-        $"Tool '{toolName}' rejected the call because the arguments object was malformed. Detail: {detail}\n" +
-        "\n" +
-        $"Look at the schema for '{toolName}' and provide every required parameter with a non-empty value. " +
+    /// <summary>Recovery directive for values that do not convert to their parameters' types.</summary>
+    private static string BuildUnconvertibleDirective(string toolName, IReadOnlyList<ToolArgumentMismatch> mismatches) =>
+        $"Tool '{toolName}' rejected the call because it cannot take the value given for " +
+        $"{string.Join(", ", mismatches.Select(m => $"'{m.Name}' ({m.Type})"))}. " +
+        $"Repeat the call to '{toolName}' with values of the types its schema declares. " +
         "If you cannot determine a value, ask the user instead of retrying with the same arguments.";
 
     /// <summary>
