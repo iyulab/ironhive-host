@@ -5,7 +5,7 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to 0.x pre-1.0 versioning (breaking changes are expected).
 
-## [Unreleased]
+## 0.96.0 — 2026-12-19
 
 ### Added
 - **`ironhive mcp login <server>` signs a person in to an MCP server that protects itself (OAuth).** It opens the server's sign-in page
@@ -14,6 +14,9 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
   server that still needs a sign-in fails to connect with a line naming the command. `ironhive mcp list` shows the HTTP servers and
   whether each is signed in, `ironhive mcp logout <server>` removes the tokens. A plugin entry may carry an `oauth` block (`clientId`,
   `callbackPort`, `scopes`, all optional).
+
+### Dependencies
+- Re-pinned sibling package(s) `IronHive.Agent` 0.97.0 -> 0.98.0, `IronHive.Agent.Ironbees` 0.97.0 -> 0.98.0, `IronHive.DeepResearch` 0.97.0 -> 0.98.0, `LMSupply.Generator` 0.144.0 -> 0.145.0.
 
 ## 0.95.0 — 2026-12-19
 
