@@ -5,7 +5,7 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to 0.x pre-1.0 versioning (breaking changes are expected).
 
-## [Unreleased]
+## 0.94.0 — 2026-12-18
 
 ### Added
 - **The CLI shows the model what each connected MCP server says about itself.** The `instructions` a server returns on connect
