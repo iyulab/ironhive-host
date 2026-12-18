@@ -163,6 +163,10 @@ public static class ServiceCollectionExtensions
             var logger = sp.GetService<ILogger<McpPluginManager>>();
             return new McpPluginManager(sp.GetRequiredService<IMcpElicitationHandler>(), logger);
         });
+        // What each connected server says about itself (its `instructions`, unless the plugin turns serverInstructions off)
+        // joins the system instructions under the plugin's name.
+        services.AddSingleton<IronHive.Agent.Context.ISystemInstructionContributor>(sp =>
+            new McpServerInstructions(sp.GetRequiredService<IMcpPluginManager>()));
 
         // Register IndexThinking services
         services.AddIndexThinkingAgents();

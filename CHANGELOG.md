@@ -5,6 +5,13 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to 0.x pre-1.0 versioning (breaking changes are expected).
 
+## [Unreleased]
+
+### Added
+- **The CLI shows the model what each connected MCP server says about itself.** The `instructions` a server returns on connect
+  join the system instructions under the plugin's name, every turn (IronHive.Agent's `McpServerInstructions`). `serverInstructions: false`
+  on an entry in the plugins file leaves that server out.
+
 ## 0.93.0 — 2026-12-18
 
 ### Added
