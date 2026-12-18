@@ -57,8 +57,7 @@ public static class IronHiveServiceCollectionExtensions
         // Register ISessionManager
         services.AddSingleton<ISessionManager>(sp =>
         {
-            var baseDir = options.SessionStoragePath ??
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ironhive");
+            var baseDir = options.SessionStoragePath ?? Config.IronHiveHome.Resolve();
             return new SessionManager(baseDir);
         });
 

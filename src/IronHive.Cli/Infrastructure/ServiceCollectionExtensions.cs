@@ -96,10 +96,11 @@ public static class ServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(workspace);
         services.AddSingleton(workspace);
         // Load configuration (config.yaml, 4-scope merge; migrate legacy settings.json once)
-        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var globalConfigPath = Path.Combine(userProfile, ".ironhive", "config.yaml");
+        // ~/.ironhive, or the folder IRONHIVE_HOME names (a relative value fails the start here)
+        var home = IronHiveHome.Resolve();
+        var globalConfigPath = Path.Combine(home, "config.yaml");
         var projectRoot = Directory.GetCurrentDirectory();
-        var legacySettingsPath = Path.Combine(userProfile, ".ironhive", "settings.json");
+        var legacySettingsPath = Path.Combine(home, "settings.json");
         // Diagnostics go to stderr: stdout is the command's output (a `run --json` document, server-mode JSON Lines), and
         // a config warning written there would corrupt it.
         using var bootstrapLoggerFactory = LoggerFactory.Create(b => b.AddConsole(o => o.LogToStandardErrorThreshold = LogLevel.Trace));
@@ -115,14 +116,14 @@ public static class ServiceCollectionExtensions
         ConfigMigrator.MigrateIfNeeded(globalConfigPath, projectRoot, legacySettingsPath, configLogger,
             considerProjectFile: !workspace.SkipsWorkingFolder);
         var config = new ConfigurationManager(projectRoot, globalConfigPath, configLogger,
-            readProjectFiles: !workspace.SkipsWorkingFolder).Load();
+            readProjectFiles: !workspace.SkipsWorkingFolder, permissionsFile: workspace.PermissionsFile).Load();
         // A shell rule that allows git asks instead under the switch: git follows the folder's own .git configuration.
         workspace.AskBeforeGit(config.Permissions);
         services.AddSingleton(config);
         // The commands that read and write config.yaml later (`get`, `set`, `config`, `doctor`) get a manager that logs
         // through the application's logging; the bootstrap factory above is disposed when this method returns.
         services.AddSingleton(sp => new ConfigurationManager(projectRoot, globalConfigPath, sp.GetService<ILogger<ConfigurationManager>>(),
-            readProjectFiles: !workspace.SkipsWorkingFolder));
+            readProjectFiles: !workspace.SkipsWorkingFolder, permissionsFile: workspace.PermissionsFile));
 
         // Log output goes to stderr (stdout is the command's output: a `run --json` document, server-mode JSON Lines). Without a
         // provider every ILogger message of the host - an MCP plugin that failed to load, a skill discovery refused - was dropped.

@@ -8,6 +8,14 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
 ## [Unreleased]
 
 ### Added
+- **A host can give a run its own permission rules: `run --permissions-file <absolute path>` or `IRONHIVE_PERMISSIONS_FILE`.** The file
+  (the format of `.ironhive/permissions.*`) is then the only source of rules, with or without `--no-workspace-config`: the folder's
+  permission file and the `permissions` section of `config.yaml` are not used beside it. A relative, missing or unreadable file, or a
+  blank `--permissions-file` value, fails the start (a blank variable counts as not set). `ConfigurationManager` takes it as `permissionsFile`; `WorkspaceConfigPolicy.PermissionsFile` carries it. The
+  `ConfigurationManager` constructor and `WorkspaceConfigPolicy.From` each gained an optional parameter: recompile callers.
+- **`IRONHIVE_HOME` names the folder used in place of `~/.ironhive`** (global `config.yaml`, sessions, execution logs), so a runner does
+  not have to change the home directory of the whole process tree. Absolute path; a relative value fails the start, and a working-folder `.env` cannot set it.
+  `IronHiveHome.Resolve()` is the one place that decides it (`SessionManager()` and `ConfigurationManager` defaults follow it).
 - **`MapIronHiveAgent` runs server tool calls through the argument check and the loop guards.** A call whose arguments do
   not bind tells the model which argument is missing or wrong (`invalid_arguments`) instead of `Error: Function failed.`, and a
   tool that keeps failing the same way ends the turn with `stop_reason` `tool_terminated`, its events and the conversation,

@@ -21,32 +21,38 @@ public class ConfigurationManager
     private readonly string _projectRoot;
     private readonly ILogger<ConfigurationManager>? _logger;
     private readonly bool _readProjectFiles;
+    private readonly string? _permissionsFile;
     private IronHiveConfig? _cachedConfig;
 
     /// <param name="projectRoot">
     /// Directory whose <c>.ironhive/config.yaml</c>, <c>.ironhive/permissions.{yaml,yml,json}</c> and <c>.env</c>
     /// form the project scope. Defaults to the process working directory.
     /// </param>
-    /// <param name="globalConfigPath">Global config file. Defaults to <c>~/.ironhive/config.yaml</c>.</param>
+    /// <param name="globalConfigPath">Global config file. Defaults to <c>config.yaml</c> in <see cref="IronHiveHome.Resolve"/> (<c>~/.ironhive</c> unless <c>IRONHIVE_HOME</c> names another folder).</param>
     /// <param name="logger">Optional logger.</param>
     /// <param name="readProjectFiles">
     /// <c>false</c> leaves the project scope unread: the project <c>config.yaml</c>, the <c>.env</c> file and the project
     /// permission file are not opened, so only the global config, the process environment and the built-in defaults
     /// configure the host. The project root is still where the agent works (<c>Permissions.WorkingDirectory</c>).
     /// </param>
+    /// <param name="permissionsFile">
+    /// A permission file the host supplies (absolute path; the format of <c>.ironhive/permissions.*</c>). When given it is the
+    /// only source of permission rules: the project permission file and the <c>permissions</c> section of either
+    /// <c>config.yaml</c> are not used beside it, whatever <paramref name="readProjectFiles"/> says. <see cref="Load"/> throws
+    /// when the path is blank, relative or missing, or the file is not a permission configuration.
+    /// </param>
     public ConfigurationManager(
         string? projectRoot = null,
         string? globalConfigPath = null,
         ILogger<ConfigurationManager>? logger = null,
-        bool readProjectFiles = true)
+        bool readProjectFiles = true,
+        string? permissionsFile = null)
     {
+        _permissionsFile = permissionsFile;
         _projectRoot = projectRoot ?? Directory.GetCurrentDirectory();
         _logger = logger;
         _readProjectFiles = readProjectFiles;
-        _globalConfigPath = globalConfigPath ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            ".ironhive",
-            "config.yaml");
+        _globalConfigPath = globalConfigPath ?? Path.Combine(IronHiveHome.Resolve(), "config.yaml");
     }
 
     /// <summary>
@@ -58,6 +64,8 @@ public class ConfigurationManager
     /// A permission file is not valid, or a <c>config.yaml</c> holds a permission setting that does not exist, or one outside
     /// its <c>permissions</c> section.
     /// </exception>
+    /// <exception cref="InvalidOperationException">The host's permission file is named by a blank or relative path.</exception>
+    /// <exception cref="FileNotFoundException">The host's permission file does not exist.</exception>
     public IronHiveConfig Load(bool forceReload = false)
     {
         if (_cachedConfig != null && !forceReload)
@@ -111,7 +119,13 @@ public class ConfigurationManager
         //    the process working directory out of the config): the project's permission file when there is one;
         //    otherwise the `permissions` section config.yaml gave (global, then project); otherwise the built-in default.
         //    Before, the file lookup replaced the config.yaml rules even when there was no file, so they never applied.
-        if (_readProjectFiles && PermissionConfigLoader.TryLoadFromDefaultLocations(_projectRoot, out var fromFile))
+        //    A permission file the host named replaces all of them: it is the run's only source of rules.
+        if (_permissionsFile is not null)
+        {
+            config.Permissions = ReadHostPermissionsFile(_permissionsFile);
+            config.Permissions.WorkingDirectory ??= _projectRoot;
+        }
+        else if (_readProjectFiles && PermissionConfigLoader.TryLoadFromDefaultLocations(_projectRoot, out var fromFile))
         {
             config.Permissions = fromFile;
         }
@@ -128,6 +142,25 @@ public class ConfigurationManager
 
         _cachedConfig = config;
         return config;
+    }
+
+    // The path comes from the host's own command line or environment. A relative one is refused, not resolved against the
+    // working folder: that folder may be the one the host is keeping out of the configuration.
+    private static PermissionConfig ReadHostPermissionsFile(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path))
+        {
+            throw new InvalidOperationException(
+                $"The permissions file '{path}' (--permissions-file / IRONHIVE_PERMISSIONS_FILE) must be an absolute path.");
+        }
+
+        if (!File.Exists(path))
+        {
+            throw new FileNotFoundException(
+                $"The permissions file '{path}' (--permissions-file / IRONHIVE_PERMISSIONS_FILE) does not exist.", path);
+        }
+
+        return PermissionConfigLoader.Load(path);
     }
 
     /// <summary>Persists the given config to the global config.yaml (YAML) and invalidates the cache.</summary>

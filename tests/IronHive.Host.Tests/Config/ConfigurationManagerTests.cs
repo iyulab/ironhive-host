@@ -236,10 +236,8 @@ public class ConfigurationManagerTests : IDisposable
     [Fact]
     public void GlobalConfigPath_ReturnsCorrectPath()
     {
-        var expected = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            ".ironhive",
-            "config.yaml");
+        // The home may be named by IRONHIVE_HOME on the machine running the tests.
+        var expected = Path.Combine(IronHiveHome.Resolve(), "config.yaml");
 
         Assert.Equal(expected, _manager.GlobalConfigPath);
     }

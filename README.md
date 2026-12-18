@@ -474,6 +474,20 @@ arguments or environment - never from the folder - and an entry names a program 
 file owns what it starts. A relative path, a file that does not exist and a file that cannot be read fail the start (with `run --server`,
 one `start_failed` error event); an entry that cannot connect is reported and the others go on, as with the folder's file.
 
+**Giving the engine its own permission rules.** `run --permissions-file <absolute path>` (or `IRONHIVE_PERMISSIONS_FILE=<absolute path>`
+for every command; the option wins) names a permission file - `.json`, `.yaml` or `.yml`, the same format as `.ironhive/permissions.*` -
+that the host itself supplies. It is read with or without `--no-workspace-config`, and when it is given it is the run's **only** source of
+permission rules: the folder's `.ironhive/permissions.*` and the `permissions` section of `config.yaml` (global or project) are not used
+beside it. A headless run cannot ask, so this file is where a runner or CI says which tools the run may use (for example
+`default_action: deny` with the MCP tools it needs allowed). The rules judge paths against the working folder, not the file's own folder.
+A relative path, a blank option value, a file that does not exist and a file that is not a permission configuration fail the start (a blank variable counts as not set). Under
+`--no-workspace-config` a rule in it that allows a `git` command still asks, as any other allow rule for `git` does.
+
+**Where the host keeps its own state.** The global `config.yaml`, sessions and execution logs live in `~/.ironhive`. `IRONHIVE_HOME=<absolute
+path>` names another folder to use in its place (the folder itself, not its parent), so a host can give each run its own configuration and
+state without changing the home directory of everything the run starts. It is read from the process environment only; a relative value
+fails the start. `~` in `skills.roots` still means the user's home directory.
+
 **What a server says about itself.** The `instructions` an MCP server returns when it is connected (how to use it and its tools) are
 added to the model's system instructions under the plugin's name, every turn; `serverInstructions: false` on an entry leaves that server's
 text out.

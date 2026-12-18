@@ -12,14 +12,10 @@ public class SessionManager : ISessionManager
 {
     private readonly string _baseDirectory;
     private readonly JsonSerializerOptions _jsonOptions;
-    private static readonly string DefaultBaseDirectory = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-        ".ironhive");
-
     /// <summary>
-    /// Creates a new session manager with the default base directory (~/.ironhive).
+    /// Creates a new session manager with the default base directory (<see cref="Config.IronHiveHome.Resolve"/>: ~/.ironhive unless IRONHIVE_HOME names another folder).
     /// </summary>
-    public SessionManager() : this(DefaultBaseDirectory)
+    public SessionManager() : this(Config.IronHiveHome.Resolve())
     {
     }
 

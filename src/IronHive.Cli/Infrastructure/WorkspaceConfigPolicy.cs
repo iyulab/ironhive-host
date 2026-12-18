@@ -35,10 +35,17 @@ public sealed class WorkspaceConfigPolicy
     /// <summary>The environment variable with the same meaning as <see cref="PluginsFileOptionName"/>, for every command.</summary>
     public const string PluginsFileEnvironmentVariable = "IRONHIVE_PLUGINS_FILE";
 
-    private WorkspaceConfigPolicy(bool skipsWorkingFolder, string? pluginsFile = null)
+    /// <summary>The <c>run</c> option that names the host's own permission file.</summary>
+    public const string PermissionsFileOptionName = "--permissions-file";
+
+    /// <summary>The environment variable with the same meaning as <see cref="PermissionsFileOptionName"/>, for every command.</summary>
+    public const string PermissionsFileEnvironmentVariable = "IRONHIVE_PERMISSIONS_FILE";
+
+    private WorkspaceConfigPolicy(bool skipsWorkingFolder, string? pluginsFile = null, string? permissionsFile = null)
     {
         SkipsWorkingFolder = skipsWorkingFolder;
         PluginsFile = pluginsFile;
+        PermissionsFile = permissionsFile;
     }
 
     /// <summary>The default: the working folder configures the run, as it always has.</summary>
@@ -62,7 +69,23 @@ public sealed class WorkspaceConfigPolicy
     /// kept as given, so that the load refuses it - a host that wrote the option meant to supply plugins.
     /// </summary>
     public WorkspaceConfigPolicy WithPluginsFile(string? pluginsFile) =>
-        pluginsFile is null && PluginsFile is null ? this : new(SkipsWorkingFolder, pluginsFile);
+        pluginsFile is null && PluginsFile is null ? this : new(SkipsWorkingFolder, pluginsFile, PermissionsFile);
+
+    /// <summary>
+    /// The permission file the host named, as written; null when it named none. When set it is the only source of the run's
+    /// permission rules, with or without <see cref="SkipsWorkingFolder"/>: the working folder's permission file and the
+    /// <c>permissions</c> section of <c>config.yaml</c> (global or project) are not used beside it. The path is checked where
+    /// the configuration is loaded (it must be absolute and exist), so a bad value fails the start there. Under
+    /// <see cref="SkipsWorkingFolder"/> a rule in it that allows a <c>git</c> command still asks (<see cref="AskBeforeGit"/>).
+    /// </summary>
+    public string? PermissionsFile { get; }
+
+    /// <summary>
+    /// The same policy with <paramref name="permissionsFile"/> as the host's permission file; null names none. A blank value
+    /// is kept as given, so that the load refuses it.
+    /// </summary>
+    public WorkspaceConfigPolicy WithPermissionsFile(string? permissionsFile) =>
+        permissionsFile is null && PermissionsFile is null ? this : new(SkipsWorkingFolder, PluginsFile, permissionsFile);
 
     /// <summary>
     /// Decides from the command-line tokens and the value of <see cref="EnvironmentVariable"/>. The option counts only
@@ -70,12 +93,17 @@ public sealed class WorkspaceConfigPolicy
     /// value (<c>1</c>, <c>true</c>, a misspelling of either) turns the switch on, because a host that wrote the variable
     /// meant to be protected.
     /// </summary>
-    public static WorkspaceConfigPolicy From(IEnumerable<string> arguments, string? environmentValue, string? pluginsFileEnvironmentValue = null)
+    public static WorkspaceConfigPolicy From(
+        IEnumerable<string> arguments,
+        string? environmentValue,
+        string? pluginsFileEnvironmentValue = null,
+        string? permissionsFileEnvironmentValue = null)
     {
         ArgumentNullException.ThrowIfNull(arguments);
 
         var skips = false;
         string? pluginsFile = null;
+        string? permissionsFile = null;
         var tokens = arguments.ToList();
         for (var i = 0; i < tokens.Count; i++)
         {
@@ -89,14 +117,13 @@ public sealed class WorkspaceConfigPolicy
             {
                 skips = true;
             }
-            else if (string.Equals(argument, PluginsFileOptionName, StringComparison.Ordinal))
+            else if (TryReadValue(tokens, ref i, PluginsFileOptionName, out var plugins))
             {
-                // The value is the next token, whatever it looks like; a missing one reads as an empty value (the parser refuses it).
-                pluginsFile = i + 1 < tokens.Count ? tokens[++i] : string.Empty;
+                pluginsFile = plugins;
             }
-            else if (argument.StartsWith(PluginsFileOptionName + "=", StringComparison.Ordinal))
+            else if (TryReadValue(tokens, ref i, PermissionsFileOptionName, out var permissions))
             {
-                pluginsFile = argument[(PluginsFileOptionName.Length + 1)..];
+                permissionsFile = permissions;
             }
         }
 
@@ -110,9 +137,34 @@ public sealed class WorkspaceConfigPolicy
         }
 
         // The option wins over the variable; an unset or empty variable names nothing.
-        var fromEnvironment = string.IsNullOrWhiteSpace(pluginsFileEnvironmentValue) ? null : pluginsFileEnvironmentValue.Trim();
         var policy = skips ? SkipWorkingFolder : ReadWorkingFolder;
-        return policy.WithPluginsFile(pluginsFile ?? fromEnvironment);
+        return policy
+            .WithPluginsFile(pluginsFile ?? Named(pluginsFileEnvironmentValue))
+            .WithPermissionsFile(permissionsFile ?? Named(permissionsFileEnvironmentValue));
+    }
+
+    private static string? Named(string? environmentValue) =>
+        string.IsNullOrWhiteSpace(environmentValue) ? null : environmentValue.Trim();
+
+    // "--option value" or "--option=value". The value is the next token, whatever it looks like; a missing one reads as an
+    // empty value (the parser refuses it).
+    private static bool TryReadValue(List<string> tokens, ref int index, string option, out string value)
+    {
+        var argument = tokens[index];
+        if (string.Equals(argument, option, StringComparison.Ordinal))
+        {
+            value = index + 1 < tokens.Count ? tokens[++index] : string.Empty;
+            return true;
+        }
+
+        if (argument.StartsWith(option + "=", StringComparison.Ordinal))
+        {
+            value = argument[(option.Length + 1)..];
+            return true;
+        }
+
+        value = string.Empty;
+        return false;
     }
 
     /// <summary>What a run with the switch on did not read, as one line for stderr.</summary>

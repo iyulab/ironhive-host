@@ -17,6 +17,11 @@ internal static class ProjectEnvFile
     private static readonly HashSet<string> ProxyNames =
         new(["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"], StringComparer.OrdinalIgnoreCase);
 
+    // Where the host keeps its own state is the host's word alone: the global config.yaml was already read from that folder
+    // when a .env is loaded, and the sessions and logs opened later must land in the same one.
+    private static readonly HashSet<string> HostOnlyNames =
+        new([IronHiveHome.EnvironmentVariable], OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+
     private static readonly Lock Gate = new();
 
     /// <param name="path">The folder's <c>.env</c>; it need not exist.</param>
@@ -118,6 +123,11 @@ internal static class ProjectEnvFile
 
                 // A variable set to nothing is set: that is how a host keeps a file from supplying it. One this load
                 // has supplied is replaced by a later line of the same file.
+                if (HostOnlyNames.Contains(name))
+                {
+                    continue;
+                }
+
                 if (Supplied.ContainsKey(name) || !ProcessHas(name))
                 {
                     Environment.SetEnvironmentVariable(name, value);

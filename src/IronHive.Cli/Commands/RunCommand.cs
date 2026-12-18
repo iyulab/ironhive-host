@@ -84,6 +84,12 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
         [Description("MCP plugins file the host supplies (absolute path; .json, .yaml or .yml). It is then the only plugin source: the working folder's plugin files are not read, with or without --no-workspace-config (env: IRONHIVE_PLUGINS_FILE)")]
         public string? PluginsFile { get; init; }
 
+        // Read before the container is built, like the two above. The host's own permission rules: with the switch on, the only
+        // other place rules can come from is the global config.yaml.
+        [CommandOption("--permissions-file <PATH>")]
+        [Description("Permission file the host supplies (absolute path; .json, .yaml or .yml, the format of .ironhive/permissions.*). It is then the only source of permission rules: the working folder's permission file and the permissions section of config.yaml are not used, with or without --no-workspace-config (env: IRONHIVE_PERMISSIONS_FILE)")]
+        public string? PermissionsFile { get; init; }
+
         [CommandOption("--max-iterations <N>")]
         [Description("Model-call rounds allowed in this turn (overrides chatBehavior.maximumIterationsPerRequest)")]
         public int? MaxIterations { get; init; }
@@ -460,9 +466,7 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
                 new SessionStartedEvent(sessionId), cancellationToken: ct);
 
             await using var executionLog = new ExecutionLogService();
-            var logDir = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                ".ironhive", "logs");
+            var logDir = Path.Combine(IronHiveHome.Resolve(), "logs");
             Directory.CreateDirectory(logDir);
             executionLog.Initialize(Path.Combine(logDir, $"{sessionId}.execlog.jsonl"));
 

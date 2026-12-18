@@ -19,7 +19,8 @@ try
     services.AddIronHiveServices(WorkspaceConfigPolicy.From(
         args,
         Environment.GetEnvironmentVariable(WorkspaceConfigPolicy.EnvironmentVariable),
-        Environment.GetEnvironmentVariable(WorkspaceConfigPolicy.PluginsFileEnvironmentVariable)));
+        Environment.GetEnvironmentVariable(WorkspaceConfigPolicy.PluginsFileEnvironmentVariable),
+        Environment.GetEnvironmentVariable(WorkspaceConfigPolicy.PermissionsFileEnvironmentVariable)));
 
     var registrar = new TypeRegistrar(services);
     var app = new CommandApp<DefaultCommand>(registrar);
