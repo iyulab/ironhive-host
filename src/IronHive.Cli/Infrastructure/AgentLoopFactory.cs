@@ -474,7 +474,7 @@ public sealed partial class AgentLoopFactory : IHostAgentLoopFactory
 
     // The path is the host's own (an argument or a variable of the process), never the folder's. It must be absolute: a relative one
     // would be resolved in the working folder, which is the place this option exists to stay out of.
-    private static McpPluginsConfig ReadHostPluginsFile(string path)
+    internal static McpPluginsConfig ReadHostPluginsFile(string path)
     {
         if (!Path.IsPathFullyQualified(path))
         {

@@ -474,6 +474,20 @@ arguments or environment - never from the folder - and an entry names a program 
 file owns what it starts. A relative path, a file that does not exist and a file that cannot be read fail the start (with `run --server`,
 one `start_failed` error event); an entry that cannot connect is reported and the others go on, as with the folder's file.
 
+**Signing in to an MCP server (OAuth).** An HTTP plugin whose server protects itself per the MCP authorization specification (it answers
+401 with a challenge) is signed in to once, by a person: `ironhive mcp login <server>` opens the server's sign-in page in the browser
+(`--no-browser` prints the address instead), waits for the browser to come back to `http://localhost:<port>/callback`, and keeps the tokens
+under the IronHive home (`~/.ironhive/mcp-auth`, or under `IRONHIVE_HOME`), one file per server URL, readable by the user only where
+the platform lets a file say so (on Windows the folder's own access rules apply). Runs after
+that - interactive, headless, `run --server` - use and renew those tokens on their own. A run never opens a sign-in page: a server that
+still needs one fails to connect with a line that names the command, and the other plugins go on. `ironhive mcp list` shows each HTTP
+server and whether it is signed in; `ironhive mcp logout <server>` removes its tokens (a run that is already connected keeps its
+session until it ends). The command reads the plugins the run would read
+(`--plugins-file` / `IRONHIVE_PLUGINS_FILE`, `--no-workspace-config`). An entry needs nothing more than its `url`; an optional `oauth`
+block sets `clientId` (without one the client registers itself), `callbackPort` (without one, a port derived from the URL, the same every
+time) and `scopes`. An entry with its own `headers` or `headerSources` is not signed in to unless it has the block, and an `Authorization`
+header beside the block is refused.
+
 **Giving the engine its own permission rules.** `run --permissions-file <absolute path>` (or `IRONHIVE_PERMISSIONS_FILE=<absolute path>`
 for every command; the option wins) names a permission file - `.json`, `.yaml` or `.yml`, the same format as `.ironhive/permissions.*` -
 that the host itself supplies. It is read with or without `--no-workspace-config`, and when it is given it is the run's **only** source of

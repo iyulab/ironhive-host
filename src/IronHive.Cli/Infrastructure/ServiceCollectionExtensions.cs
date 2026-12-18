@@ -162,7 +162,16 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IMcpPluginManager>(sp =>
         {
             var logger = sp.GetService<ILogger<McpPluginManager>>();
-            return new McpPluginManager(sp.GetRequiredService<IMcpElicitationHandler>(), logger);
+            return new McpPluginManager(sp.GetRequiredService<IMcpElicitationHandler>(), logger)
+            {
+                // A server that protects itself (OAuth) is connected with the tokens `ironhive mcp login` left under the
+                // host's home. A run never opens a sign-in page itself: starting must not wait on a browser.
+                SignIn = new McpSignInOptions
+                {
+                    TokenDirectory = Commands.McpSignInActions.TokenDirectory(),
+                    SignInHint = Commands.McpSignInActions.Hint,
+                },
+            };
         });
         // What each connected server says about itself (its `instructions`, unless the plugin turns serverInstructions off)
         // joins the system instructions under the plugin's name.

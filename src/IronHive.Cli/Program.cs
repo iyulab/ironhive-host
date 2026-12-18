@@ -75,6 +75,12 @@ try
             .WithExample("update")
             .WithExample("update", "--check");
 
+        config.AddCommand<McpCommand>("mcp")
+            .WithDescription("Sign in to MCP servers that protect themselves (OAuth)")
+            .WithExample("mcp", "list")
+            .WithExample("mcp", "login", "<server>")
+            .WithExample("mcp", "logout", "<server>");
+
         config.AddCommand<SessionsCommand>("sessions")
             .WithDescription("List and manage conversation sessions")
             .WithExample("sessions")

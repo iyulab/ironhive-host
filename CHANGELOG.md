@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to 0.x pre-1.0 versioning (breaking changes are expected).
 
+## [Unreleased]
+
+### Added
+- **`ironhive mcp login <server>` signs a person in to an MCP server that protects itself (OAuth).** It opens the server's sign-in page
+  (`--no-browser` prints the address), receives the answer on `http://localhost:<port>/callback`, and keeps the tokens under the IronHive
+  home (`mcp-auth`, one file per server URL; user-only where the platform lets a file say so). Runs after that use and renew them on their own; a run never opens a page - a
+  server that still needs a sign-in fails to connect with a line naming the command. `ironhive mcp list` shows the HTTP servers and
+  whether each is signed in, `ironhive mcp logout <server>` removes the tokens. A plugin entry may carry an `oauth` block (`clientId`,
+  `callbackPort`, `scopes`, all optional).
+
 ## 0.95.0 — 2026-12-19
 
 ### Added
