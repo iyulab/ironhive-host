@@ -286,7 +286,7 @@ public sealed class LMSupplyChatClientProvider : IChatClientProvider, IDisposabl
 /// </summary>
 /// <remarks>
 /// <para>
-/// The provider loads a model by the id the host configured — usually an alias such as <c>gguf:gemma4-default</c> — and the
+/// The provider loads a model by the id the host configured — usually an alias such as <c>gguf:gemma4-e4b</c> — and the
 /// agent loop sends that same id as <see cref="ChatOptions.ModelId"/>. LMSupply's client answers only to the model's own id
 /// (<see cref="ITextGenerator.ModelId"/>) and rejects any other, so a request naming the id this client was loaded under is
 /// passed on naming the model itself. A request naming another model still reaches LMSupply as it is and is refused there.

@@ -16,7 +16,7 @@ public class LMSupplyProviderRegistrationTests
     [Fact]
     public void SelectableConfig_WhenEnabled_IsTheUsersOwnConfig()
     {
-        var configured = new LMSupplyConfig { Enabled = true, GeneratorModel = "gguf:qwen3-default" };
+        var configured = new LMSupplyConfig { Enabled = true, GeneratorModel = "gguf:basic" };
 
         var selected = ServiceCollectionExtensions.SelectableLMSupplyConfig(configured);
 
@@ -29,14 +29,14 @@ public class LMSupplyProviderRegistrationTests
         var configured = new LMSupplyConfig
         {
             Enabled = false,
-            GeneratorModel = "gguf:qwen3-default",
+            GeneratorModel = "gguf:basic",
             MaxContextLength = 4096
         };
 
         var selected = ServiceCollectionExtensions.SelectableLMSupplyConfig(configured);
 
         Assert.True(selected.Enabled);
-        Assert.Equal("gguf:qwen3-default", selected.GeneratorModel);
+        Assert.Equal("gguf:basic", selected.GeneratorModel);
         Assert.Equal(4096, selected.MaxContextLength);
     }
 

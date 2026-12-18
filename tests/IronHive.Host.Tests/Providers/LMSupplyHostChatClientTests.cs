@@ -51,15 +51,15 @@ public class LMSupplyHostChatClientTests
 
     // The CLI sends the id it configured (an alias) as ChatOptions.ModelId; LMSupply's client answers only to the model's
     // own id. Measured: the published-set E2E's adapter fact failed with «This client answers with model 'Gemma 4 E4B
-    // Instruct'; the request names 'gguf:gemma4-default'».
+    // Instruct'; the request names 'gguf:gemma4-e4b'».
     [Fact]
     public async Task A_request_naming_the_id_the_model_was_loaded_under_reaches_the_model()
     {
         var model = Answering("Gemma 4 E4B Instruct");
-        using var client = new LMSupplyHostChatClient(model, loadedAs: "gguf:gemma4-default");
+        using var client = new LMSupplyHostChatClient(model, loadedAs: "gguf:gemma4-e4b");
 
         var response = await client.GetResponseAsync(
-            [new ChatMessage(ChatRole.User, "Hi")], new ChatOptions { ModelId = "gguf:gemma4-default" },
+            [new ChatMessage(ChatRole.User, "Hi")], new ChatOptions { ModelId = "gguf:gemma4-e4b" },
             TestContext.Current.CancellationToken);
 
         Assert.Equal("ok", response.Text);
@@ -69,7 +69,7 @@ public class LMSupplyHostChatClientTests
     public async Task A_request_naming_another_model_is_still_refused()
     {
         var model = Answering("Gemma 4 E4B Instruct");
-        using var client = new LMSupplyHostChatClient(model, loadedAs: "gguf:gemma4-default");
+        using var client = new LMSupplyHostChatClient(model, loadedAs: "gguf:gemma4-e4b");
 
         await Assert.ThrowsAsync<ArgumentException>(() => client.GetResponseAsync(
             [new ChatMessage(ChatRole.User, "Hi")], new ChatOptions { ModelId = "gguf:some-other-model" },

@@ -620,7 +620,7 @@ public class LMSupplyConfig
 
     /// <summary>
     /// Generator model identifier: a GGUF alias LMSupply registers (<c>"gguf:auto"</c> picks by
-    /// hardware; <c>"gguf:qwen3-default"</c>, <c>"gguf:phi-4-mini"</c>, ...), <c>"auto"</c>, or a
+    /// hardware; <c>"gguf:basic"</c>, <c>"gguf:phi-4-mini"</c>, ...), <c>"auto"</c>, or a
     /// HuggingFace model ID. Default <c>"gguf:auto"</c> — the previous <c>"gguf:default"</c> is not an
     /// alias LMSupply knows, so a fresh install failed at its first local inference.
     /// </summary>
