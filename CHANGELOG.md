@@ -14,6 +14,7 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
 
 ### Dependencies
 - IronHive.Agent, IronHive.Agent.Ironbees, IronHive.DeepResearch 0.96.0 -> 0.97.0.
+- Re-pinned sibling package(s) `IronHive.Abstractions` 0.85.0 -> 0.86.0, `IronHive.Core` 0.85.0 -> 0.86.0, `IronHive.Extensions.AI` 0.85.0 -> 0.86.0, `IronHive.Providers.Anthropic` 0.85.0 -> 0.86.0, `IronHive.Providers.Declarations` 0.85.0 -> 0.86.0, `IronHive.Providers.GoogleAI` 0.85.0 -> 0.86.0, `IronHive.Providers.OpenAI` 0.85.0 -> 0.86.0, `IronHive.Providers.OpenAI.Compatible` 0.85.0 -> 0.86.0, `WebLookup` 0.5.0 -> 0.6.0.
 
 ## 0.93.0 — 2026-12-18
 
