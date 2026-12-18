@@ -1,6 +1,10 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
+using System.Text.RegularExpressions;
 using IronHive.Agent.ErrorRecovery;
+using IronHive.Agent.Invocation;
 using IronHive.Agent.Loop;
 using IronHive.Host.Protocol;
 using IronHive.Host.Server;
@@ -27,6 +31,9 @@ internal sealed partial class AgentRouteEndpoint(AgentRouteOptions options)
     };
 
     private static readonly IErrorRecoveryService Classifier = new ErrorRecoveryService();
+
+    // The argument check and the loop guards, as the CLI and the protocol server run them
+    private readonly ToolInvocationPipeline _toolInvocation = options.ToolInvocation ?? ToolInvocationPipeline.CreateDefault();
 
     public async Task HandleAsync(HttpContext context)
     {
@@ -63,8 +70,8 @@ internal sealed partial class AgentRouteEndpoint(AgentRouteOptions options)
         }
         catch (JsonException ex)
         {
-            await RefuseAsync(context, StatusCodes.Status400BadRequest, AgentRouteErrorCodes.InvalidRequest,
-                $"The body is not a request this route takes: {ex.Message}");
+            // The serializer's own text names the server's types; the page gets the field, in its own spelling
+            await RefuseAsync(context, StatusCodes.Status400BadRequest, AgentRouteErrorCodes.InvalidRequest, DescribeBodyError(ex));
             return;
         }
 
@@ -119,10 +126,12 @@ internal sealed partial class AgentRouteEndpoint(AgentRouteOptions options)
         }
 
         // The client factory, like the setup, is the app's code; it runs once the conversation is accepted
+        var toolFailures = new ToolFailureWitness();
         IChatClient client;
         try
         {
-            client = options.ChatClient!(context).AsBuilder().UseFunctionInvocation().Build();
+            client = options.ChatClient!(context).AsBuilder().UseToolInvocationPipeline(new ToolInvocationPipeline(
+                [toolFailures, .. _toolInvocation.InvocationMiddleware], _toolInvocation.ResultMiddleware, _toolInvocation.Options)).Build();
             if (setup.Context.Count > 0)
             {
                 client = new TurnContextChatClient(client, [.. setup.Context]);
@@ -182,6 +191,15 @@ internal sealed partial class AgentRouteEndpoint(AgentRouteOptions options)
                 return;
             }
 
+            if (toolFailures.Threw(ex))
+            {
+                // The function invoker gave up on a server tool that kept throwing: the model service is not at fault
+                LogTurnFailed(logger, ErrorCodes.ToolExecution, ex);
+                await RefuseAsync(context, StatusCodes.Status500InternalServerError, ErrorCodes.ToolExecution,
+                    $"A server tool kept failing, so the turn was stopped ({ErrorCodes.ToolExecution}).");
+                return;
+            }
+
             var code = TurnFailures.ToErrorEvent(ex, Classifier).Code ?? ErrorCodes.Unknown;
             LogTurnFailed(logger, code, ex);
             await RefuseAsync(context, StatusFor(code), code, $"The model service failed ({code}).");
@@ -232,6 +250,94 @@ internal sealed partial class AgentRouteEndpoint(AgentRouteOptions options)
 
         return buffer.ToArray();
     }
+
+    // Outermost step of a request's tool calls: remembers what a server tool threw, so a turn the function invoker ends by
+    // rethrowing it is not read as the model service's failure
+    private sealed class ToolFailureWitness : IToolInvocationMiddleware
+    {
+        private readonly ConcurrentDictionary<Exception, byte> _thrown = new(ReferenceEqualityComparer.Instance);
+
+        public async ValueTask<object?> InvokeAsync(FunctionInvocationContext context, ToolInvocationNext next, CancellationToken cancellationToken)
+        {
+            try
+            {
+                return await next(context, cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _thrown.TryAdd(ex, 0);
+                throw;
+            }
+        }
+
+        public bool Threw(Exception exception)
+        {
+            for (var current = exception; current is not null; current = current.InnerException)
+            {
+                if (_thrown.ContainsKey(current))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    internal static string DescribeBodyError(JsonException exception)
+    {
+        if (exception.Path is not { Length: > 1 } path || !path.StartsWith('$'))
+        {
+            return "The body is not a request this route takes.";
+        }
+
+        var field = path.StartsWith("$.", StringComparison.Ordinal) ? path[2..] : path[1..];
+        return IsUnknownField(path)
+            ? $"The body has a field this route does not take: '{field}'."
+            : $"The body is not a request this route takes: the value of '{field}' is not valid.";
+    }
+
+    // Walks the request's own JSON contract along the path: the last name is unknown when the object it sits in has no
+    // property of that name. A path the contract cannot follow is not called unknown.
+    private static bool IsUnknownField(string path)
+    {
+        var typeInfo = JsonOptions.GetTypeInfo(typeof(AgentRouteRequest));
+        var segments = PathSegment().Matches(path);
+        for (var i = 0; i < segments.Count; i++)
+        {
+            var segment = segments[i];
+            var last = i == segments.Count - 1;
+            if (segment.Groups["index"].Success)
+            {
+                if (typeInfo.Kind != JsonTypeInfoKind.Enumerable || typeInfo.ElementType is null)
+                {
+                    return false;
+                }
+
+                typeInfo = JsonOptions.GetTypeInfo(typeInfo.ElementType);
+                continue;
+            }
+
+            if (typeInfo.Kind != JsonTypeInfoKind.Object)
+            {
+                return false;
+            }
+
+            var name = segment.Groups["name"].Success ? segment.Groups["name"].Value : segment.Groups["quoted"].Value.Replace("''", "'", StringComparison.Ordinal);
+            var property = typeInfo.Properties.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.Ordinal));
+            if (property is null)
+            {
+                return last;
+            }
+
+            typeInfo = JsonOptions.GetTypeInfo(property.PropertyType);
+        }
+
+        return false;
+    }
+
+    [GeneratedRegex(@"\.(?<name>[^.\[]+)|\[(?<index>\d+)\]|\['(?<quoted>(?:[^']|'')*)'\]")]
+    private static partial Regex PathSegment();
 
     private static int StatusFor(string code) => code switch
     {

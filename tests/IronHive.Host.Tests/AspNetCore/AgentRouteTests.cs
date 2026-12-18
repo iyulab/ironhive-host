@@ -185,6 +185,82 @@ public sealed class AgentRouteTests : IAsyncDisposable
         body!["events"]!.AsArray()[^1]!["stop_reason"]!.GetValue<string>().Should().Be(StopReasons.Completed);
     }
 
+    private static ChatResponse CallsWith(string id, string name, Dictionary<string, object?> arguments) =>
+        new(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent(id, name, arguments)]))
+        {
+            Usage = new UsageDetails { InputTokenCount = 10, OutputTokenCount = 5 },
+        };
+
+    [Fact]
+    public async Task AServerToolCallWhoseArgumentsDoNotBind_TellsTheModelWhatIsMissing_AndRepeatsEndTheTurn()
+    {
+        var runs = 0;
+        var model = new ScriptedChatClient(
+            [.. Enumerable.Range(1, 6).Select(i => CallsWith($"c{i}", "server_query", new() { ["nope"] = 1 }))]);
+        await Start(model, o => o.ConfigureTurn = turn =>
+        {
+            turn.Agent.Tools = [AIFunctionFactory.Create((string q) => { runs++; return "rows:3"; }, "server_query", "Queries rows.")];
+            return ValueTask.CompletedTask;
+        });
+
+        var (status, body) = await Post(Json(new { content = "Query." }));
+
+        status.Should().Be(HttpStatusCode.OK, "the model service answered every call; the turn was stopped by its own guard");
+        body!["events"]!.AsArray()[^1]!["stop_reason"]!.GetValue<string>().Should().Be(StopReasons.ToolTerminated);
+        body["history"].Should().NotBeNull("the page keeps the conversation the turn produced");
+        runs.Should().Be(0);
+        var firstResult = model.Requests[1].SelectMany(m => m.Contents.OfType<FunctionResultContent>()).Should().ContainSingle().Subject;
+        firstResult.Result!.ToString().Should().Contain("'q'", "the model reads which argument to supply")
+            .And.NotContain("Function failed");
+    }
+
+    [Fact]
+    public async Task AFieldTheRouteDoesNotTake_IsNamed_WithoutTheServersTypes()
+    {
+        var model = new ScriptedChatClient(ScriptedChatClient.Says("never"));
+        await Start(model);
+
+        var (status, body) = await Post(Json(new { content = "Hi", model = "the-big-one" }));
+
+        status.Should().Be(HttpStatusCode.BadRequest);
+        var message = body!["message"]!.GetValue<string>();
+        message.Should().Contain("'model'").And.NotContain(".NET").And.NotContain("IronHive.");
+    }
+
+    [Fact]
+    public async Task AServerToolThatKeepsFailingDifferently_EndsTheTurn_WithoutBlamingTheModelService()
+    {
+        var runs = 0;
+        var model = new ScriptedChatClient(
+            [.. Enumerable.Range(1, 8).Select(i => CallsWith($"c{i}", "server_query", new() { ["q"] = $"x{i}" }))]);
+        await Start(model, o => o.ConfigureTurn = turn =>
+        {
+            turn.Agent.Tools = [AIFunctionFactory.Create((string q) => { runs++; throw new InvalidOperationException($"boom {runs}"); }, "server_query", "Queries rows.")];
+            return ValueTask.CompletedTask;
+        });
+
+        var (status, body) = await Post(Json(new { content = "Query." }));
+
+        status.Should().Be(HttpStatusCode.InternalServerError, "the server's own tool failed, not the model service upstream");
+        body!["code"]!.GetValue<string>().Should().Be(ErrorCodes.ToolExecution);
+        body.ToJsonString().Should().NotContain("model service").And.NotContain("boom", "the tool's own words stay in the log");
+        runs.Should().BeGreaterThan(1);
+    }
+
+    [Theory]
+    [InlineData("""{"content":"Hi","model":"x"}""", "The body has a field this route does not take: 'model'.")]
+    [InlineData("""{"history":[{"role":"user","txt":"a"}]}""", "The body has a field this route does not take: 'history[0].txt'.")]
+    [InlineData("""{"content":5}""", "The body is not a request this route takes: the value of 'content' is not valid.")]
+    [InlineData("""{"content":"Hi",""", "The body is not a request this route takes.")]
+    [InlineData("""[1]""", "The body is not a request this route takes.")]
+    public void ABodyThatDoesNotDeserialize_IsDescribedInTheWiresOwnNames(string json, string expected)
+    {
+        var act = () => JsonSerializer.Deserialize<AgentRouteRequest>(json, AgentRouteEndpoint.JsonOptions);
+
+        var exception = act.Should().Throw<JsonException>().Which;
+        AgentRouteEndpoint.DescribeBodyError(exception).Should().Be(expected);
+    }
+
     [Fact]
     public async Task TheSystemText_IsTheHosts()
     {

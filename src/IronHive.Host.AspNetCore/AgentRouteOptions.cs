@@ -1,3 +1,4 @@
+using IronHive.Agent.Invocation;
 using IronHive.Agent.Loop;
 using IronHive.Host.Protocol;
 using IronHive.Host.Server;
@@ -31,10 +32,19 @@ public sealed class AgentRouteOptions
 
     /// <summary>
     /// The model service for a request. Required. Pass the client as it reaches the provider: the route adds function
-    /// invocation for the tools <see cref="ConfigureTurn"/> registers, so a client that already invokes functions would
-    /// run them twice.
+    /// invocation for the tools <see cref="ConfigureTurn"/> registers (through <see cref="ToolInvocation"/>), so a client
+    /// that already invokes functions would run them twice.
     /// </summary>
     public Func<HttpContext, IChatClient>? ChatClient { get; set; }
+
+    /// <summary>
+    /// The steps every call of a server tool runs through. Null uses <see cref="ToolInvocationPipeline.CreateDefault"/>:
+    /// a call whose arguments do not bind is answered with what is missing or wrong instead of running the tool, and a
+    /// call that keeps failing the same way, repeating itself or returning the same result ends the turn with the stop
+    /// reason <c>tool_terminated</c>. Pass a pipeline to change the limits (<see cref="ToolInvocationOptions"/>) or to add
+    /// steps of your own, such as an approval gate. Shared by every request; the built-in steps keep no state between calls.
+    /// </summary>
+    public ToolInvocationPipeline? ToolInvocation { get; set; }
 
     /// <summary>The authorization policy a caller must satisfy. Required unless <see cref="AllowAnonymous"/> is set.</summary>
     public string? AuthorizationPolicy { get; set; }

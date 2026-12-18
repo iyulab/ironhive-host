@@ -5,6 +5,21 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to 0.x pre-1.0 versioning (breaking changes are expected).
 
+## [Unreleased]
+
+### Added
+- **`MapIronHiveAgent` runs server tool calls through the argument check and the loop guards.** A call whose arguments do
+  not bind tells the model which argument is missing or wrong (`invalid_arguments`) instead of `Error: Function failed.`, and a
+  tool that keeps failing the same way ends the turn with `stop_reason` `tool_terminated`, its events and the conversation,
+  instead of a 502. `AgentRouteOptions.ToolInvocation` sets your own pipeline (limits, an approval gate); null uses
+  `ToolInvocationPipeline.CreateDefault()`.
+
+### Changed
+- **Breaking** (by observation): a turn the function invoker ends because a server tool kept throwing answers `tool_execution`
+  500, "A server tool kept failing", instead of `unknown` or `request_rejected` 502 "The model service failed". A refused body
+  names the field (`The body has a field this route does not take: 'model'.`) instead of the serializer's text with the
+  server's type names. Migration: a page that branched on 502 for these cases reads `tool_execution`.
+
 ## 0.94.0 — 2026-12-18
 
 ### Added
