@@ -33,6 +33,11 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
   names the field (`The body has a field this route does not take: 'model'.`) instead of the serializer's text with the
   server's type names. Migration: a page that branched on 502 for these cases reads `tool_execution`.
 
+### Fixed
+- **A prompt that begins with a dash is no longer read as `--no-workspace-config`, `--plugins-file` or `--permissions-file`.**
+  `-p "--plugins-file=/x y.json ..."` named the file for the run, ahead of the host's own variable; the options are now read
+  from the same tokens the parser sees, where such a value is the prompt.
+
 ## 0.94.0 — 2026-12-18
 
 ### Added

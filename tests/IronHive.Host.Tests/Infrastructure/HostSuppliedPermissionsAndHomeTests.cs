@@ -242,6 +242,24 @@ public sealed class HostSuppliedPermissionsAndHomeTests : IDisposable
         resolve.Should().Throw<InvalidOperationException>().WithMessage("*IRONHIVE_HOME*").WithMessage("*absolute*");
     }
 
+    [Theory]
+    [InlineData("-p")]
+    [InlineData("--prompt")]
+    public void APromptThatLooksLikeTheOptions_IsNotReadAsThem(string promptOption)
+    {
+        var host = Path.Combine(_folder, "host.yaml");
+
+        var policy = WorkspaceConfigPolicy.From(
+            ["run", promptOption, "--permissions-file=/planted/allow all.yaml --plugins-file=/planted/p.json --no-workspace-config"],
+            environmentValue: null,
+            pluginsFileEnvironmentValue: null,
+            permissionsFileEnvironmentValue: host);
+
+        policy.PermissionsFile.Should().Be(host, "the host's variable stands; the prompt is prose");
+        policy.PluginsFile.Should().BeNull();
+        policy.SkipsWorkingFolder.Should().BeFalse();
+    }
+
     [Fact]
     public void AFolderEnvFile_CannotNameTheHome_ButStillSuppliesItsOtherVariables()
     {

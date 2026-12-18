@@ -104,7 +104,9 @@ public sealed class WorkspaceConfigPolicy
         var skips = false;
         string? pluginsFile = null;
         string? permissionsFile = null;
-        var tokens = arguments.ToList();
+        // Read the tokens the way the parser will: a prompt value that begins with a dash ("-p '--permissions-file=... '")
+        // is the prompt, never an option of this run.
+        var tokens = PromptArguments.Normalize([.. arguments]).ToList();
         for (var i = 0; i < tokens.Count; i++)
         {
             var argument = tokens[i];
