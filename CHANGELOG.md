@@ -13,6 +13,11 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
   tool that keeps failing the same way ends the turn with `stop_reason` `tool_terminated`, its events and the conversation,
   instead of a 502. `AgentRouteOptions.ToolInvocation` sets your own pipeline (limits, an approval gate); null uses
   `ToolInvocationPipeline.CreateDefault()`.
+- **`MapIronHiveAgent` streams a turn when the page asks for it.** With `Accept: text/event-stream` each event is written
+  as it happens (`data: <event>` frames) and the stream ends with `{"type":"done","history":[...]}` (`AgentRouteDone`), or
+  `{"type":"failed","code","message"}` (`AgentRouteFailed`) for a failure after the first event. A refusal before the model
+  call or a failure before the first event answers with a status and the JSON error, as before. Without the header the
+  answer is the JSON body, unchanged.
 
 ### Changed
 - **Breaking** (by observation): a turn the function invoker ends because a server tool kept throwing answers `tool_execution`

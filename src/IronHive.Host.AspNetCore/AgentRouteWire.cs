@@ -26,6 +26,32 @@ public sealed record AgentRouteRequest(
 /// calls.</param>
 public sealed record AgentRouteResponse(IReadOnlyList<ServerEvent> Events, IReadOnlyList<HistoryMessage> History);
 
+/// <summary>
+/// The last frame of a streamed turn (<c>Accept: text/event-stream</c>) that ended: <c>{"type":"done","history":[...]}</c>.
+/// The history is the conversation to send with the next request, as <see cref="AgentRouteResponse.History"/>.
+/// </summary>
+/// <param name="History">The conversation, grown by this turn.</param>
+public sealed record AgentRouteDone(IReadOnlyList<HistoryMessage> History)
+{
+    /// <summary>Always <c>done</c>.</summary>
+    [JsonPropertyOrder(-1)]
+    public string Type { get; init; } = "done";
+}
+
+/// <summary>
+/// The last frame of a streamed turn that failed after its first event, when the status line was already sent:
+/// <c>{"type":"failed","code":"...","message":"..."}</c> — the same code and text as the <see cref="AgentRouteError"/> body a
+/// failure before the first event answers with.
+/// </summary>
+/// <param name="Code">The failure's code, as <see cref="AgentRouteError.Code"/>.</param>
+/// <param name="Message">A text for the page, as <see cref="AgentRouteError.Message"/>.</param>
+public sealed record AgentRouteFailed(string Code, string Message)
+{
+    /// <summary>Always <c>failed</c>.</summary>
+    [JsonPropertyOrder(-1)]
+    public string Type { get; init; } = "failed";
+}
+
 /// <summary>Why a request was refused or a turn failed.</summary>
 /// <param name="Code">A stable code: one of <see cref="AgentRouteErrorCodes"/>, <see cref="ErrorCodes.InvalidHistory"/>,
 /// <see cref="ErrorCodes.InvalidHostTools"/>, the failure class of the model service (<see cref="ErrorCodes"/>), or the code the

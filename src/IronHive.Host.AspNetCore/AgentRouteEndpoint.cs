@@ -9,6 +9,7 @@ using IronHive.Agent.Loop;
 using IronHive.Host.Protocol;
 using IronHive.Host.Server;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -142,7 +143,7 @@ internal sealed partial class AgentRouteEndpoint(AgentRouteOptions options)
             return;
         }
 
-        var events = new List<ServerEvent>();
+        var answer = new TurnAnswer(context, WantsStream(context.Request));
         IAgentLoop loop;
         try
         {
@@ -156,12 +157,12 @@ internal sealed partial class AgentRouteEndpoint(AgentRouteOptions options)
                 : turns.ResumeAsync(turnOptions, cancellationToken);
             await foreach (var evt in turn.WithCancellation(cancellationToken))
             {
-                events.Add(evt);
+                await answer.AddAsync(evt, cancellationToken);
             }
         }
         catch (InvalidHostToolsException ex)
         {
-            await RefuseAsync(context, StatusCodes.Status400BadRequest, ErrorCodes.InvalidHostTools, ex.Message);
+            await answer.FailAsync(StatusCodes.Status400BadRequest, ErrorCodes.InvalidHostTools, ex.Message);
             return;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -187,7 +188,7 @@ internal sealed partial class AgentRouteEndpoint(AgentRouteOptions options)
             if (failure is not null)
             {
                 LogTurnFailed(logger, failure.Code, ex);
-                await RefuseAsync(context, failure.StatusCode, failure.Code, failure.Message ?? $"The turn failed ({failure.Code}).");
+                await answer.FailAsync(failure.StatusCode, failure.Code, failure.Message ?? $"The turn failed ({failure.Code}).");
                 return;
             }
 
@@ -195,20 +196,93 @@ internal sealed partial class AgentRouteEndpoint(AgentRouteOptions options)
             {
                 // The function invoker gave up on a server tool that kept throwing: the model service is not at fault
                 LogTurnFailed(logger, ErrorCodes.ToolExecution, ex);
-                await RefuseAsync(context, StatusCodes.Status500InternalServerError, ErrorCodes.ToolExecution,
+                await answer.FailAsync(StatusCodes.Status500InternalServerError, ErrorCodes.ToolExecution,
                     $"A server tool kept failing, so the turn was stopped ({ErrorCodes.ToolExecution}).");
                 return;
             }
 
             var code = TurnFailures.ToErrorEvent(ex, Classifier).Code ?? ErrorCodes.Unknown;
             LogTurnFailed(logger, code, ex);
-            await RefuseAsync(context, StatusFor(code), code, $"The model service failed ({code}).");
+            await answer.FailAsync(StatusFor(code), code, $"The model service failed ({code}).");
             return;
         }
 
-        context.Response.StatusCode = StatusCodes.Status200OK;
-        await context.Response.WriteAsJsonAsync(
-            new AgentRouteResponse(events, ClientHistory.FromChatMessages(loop.History)), JsonOptions, cancellationToken);
+        await answer.CompleteAsync(ClientHistory.FromChatMessages(loop.History), cancellationToken);
+    }
+
+    // A page asks for the turn's events as they happen with Accept: text/event-stream
+    internal static bool WantsStream(HttpRequest request) =>
+        request.GetTypedHeaders().Accept.Any(a => string.Equals(a.MediaType.Value, "text/event-stream", StringComparison.OrdinalIgnoreCase));
+
+    // The turn's answer: one JSON body at the end, or - when the page asked for a stream - each event as it happens and a
+    // closing frame. Until the first event is written a failure answers as the JSON route does (a status and the error body):
+    // nothing has been streamed yet, so the status line can still say it.
+    private sealed class TurnAnswer(HttpContext context, bool streaming)
+    {
+        private static readonly byte[] FrameStart = "data: "u8.ToArray();
+        private static readonly byte[] FrameEnd = "\n\n"u8.ToArray();
+        private readonly List<ServerEvent> _events = [];
+        private bool _started;
+
+        public async Task AddAsync(ServerEvent evt, CancellationToken cancellationToken)
+        {
+            if (!streaming)
+            {
+                _events.Add(evt);
+                return;
+            }
+
+            Start();
+            await WriteFrameAsync<ServerEvent>(evt, cancellationToken);
+        }
+
+        public async Task FailAsync(int status, string code, string message)
+        {
+            if (_started)
+            {
+                await WriteFrameAsync(new AgentRouteFailed(code, message), context.RequestAborted);
+                return;
+            }
+
+            await RefuseAsync(context, status, code, message);
+        }
+
+        public async Task CompleteAsync(IReadOnlyList<HistoryMessage> history, CancellationToken cancellationToken)
+        {
+            if (!streaming)
+            {
+                context.Response.StatusCode = StatusCodes.Status200OK;
+                await context.Response.WriteAsJsonAsync(new AgentRouteResponse(_events, history), JsonOptions, cancellationToken);
+                return;
+            }
+
+            // A turn that produced no event still streams, so the page reads one shape for every successful turn
+            Start();
+            await WriteFrameAsync(new AgentRouteDone(history), cancellationToken);
+        }
+
+        private void Start()
+        {
+            if (_started)
+            {
+                return;
+            }
+
+            _started = true;
+            context.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
+            context.Response.StatusCode = StatusCodes.Status200OK;
+            context.Response.ContentType = "text/event-stream";
+            context.Response.Headers.CacheControl = "no-cache";
+        }
+
+        private async Task WriteFrameAsync<T>(T frame, CancellationToken cancellationToken)
+        {
+            var body = context.Response.Body;
+            await body.WriteAsync(FrameStart, cancellationToken);
+            await JsonSerializer.SerializeAsync(body, frame, JsonOptions, cancellationToken);
+            await body.WriteAsync(FrameEnd, cancellationToken);
+            await body.FlushAsync(cancellationToken);
+        }
     }
 
     // Same-site by the browser's own word (Sec-Fetch-Site), or else by Origin against the request's own scheme and host.

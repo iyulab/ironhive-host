@@ -347,6 +347,115 @@ public sealed class AgentRouteTests : IAsyncDisposable
         model.Requests.Should().BeEmpty(because);
     }
 
+    private async Task<HttpResponseMessage> SendStream(HttpClient http, string json)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, $"{_address}/assistant") { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+        request.Headers.Add(UserHeader, "ana");
+        request.Headers.Add("Origin", _address);
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+        return await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, TestContext.Current.CancellationToken);
+    }
+
+    // The next `data:` frame of a stream, parsed; null at its end
+    private static async Task<JsonNode?> NextFrame(StreamReader reader)
+    {
+        string? line;
+        while ((line = await reader.ReadLineAsync(TestContext.Current.CancellationToken)) is not null)
+        {
+            if (line.StartsWith("data: ", StringComparison.Ordinal))
+            {
+                return JsonNode.Parse(line["data: ".Length..]);
+            }
+        }
+
+        return null;
+    }
+
+    private static async Task<List<JsonNode>> AllFrames(StreamReader reader)
+    {
+        var frames = new List<JsonNode>();
+        while (await NextFrame(reader) is { } frame)
+        {
+            frames.Add(frame);
+        }
+
+        return frames;
+    }
+
+    [Fact]
+    public async Task AStreamedTurn_WritesEachEventAsItHappens_AndEndsWithTheHistory()
+    {
+        var gate = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var model = new ScriptedChatClient(ScriptedChatClient.Calls(("c1", "clock")), ScriptedChatClient.Says("Noon."));
+        await Start(model, o => o.ConfigureTurn = turn =>
+        {
+            turn.Agent.Tools = [AIFunctionFactory.Create(() => gate.Task, "clock", "Tells the time.")];
+            return ValueTask.CompletedTask;
+        });
+        using var http = new HttpClient();
+
+        using var response = await SendStream(http, Json(new { content = "Time?" }));
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.Content.Headers.ContentType!.MediaType.Should().Be("text/event-stream");
+        using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(TestContext.Current.CancellationToken));
+
+        var first = await NextFrame(reader);
+        first!["type"]!.GetValue<string>().Should().Be("tool_start", "the page sees the tool start while the tool still runs");
+        gate.Task.IsCompleted.Should().BeFalse();
+        gate.SetResult("12:00");
+
+        var rest = await AllFrames(reader);
+        rest.Select(f => f["type"]!.GetValue<string>()).Should().Contain("text_delta").And.Contain("turn_end");
+        var done = rest[^1];
+        done["type"]!.GetValue<string>().Should().Be("done");
+        done["history"]!.AsArray()[^1]!["text"]!.GetValue<string>().Should().Be("Noon.");
+    }
+
+    [Fact]
+    public async Task AStreamedTurnThatFailsAfterItsFirstEvent_EndsWithTheSameCodeAsTheJsonError()
+    {
+        var model = new ScriptedChatClient(
+            [.. Enumerable.Range(1, 8).Select(i => CallsWith($"c{i}", "server_query", new() { ["q"] = $"x{i}" }))]);
+        var runs = 0;
+        await Start(model, o => o.ConfigureTurn = turn =>
+        {
+            turn.Agent.Tools = [AIFunctionFactory.Create((string q) => { runs++; throw new InvalidOperationException($"boom {runs}"); }, "server_query", "Queries rows.")];
+            return ValueTask.CompletedTask;
+        });
+        using var http = new HttpClient();
+
+        using var response = await SendStream(http, Json(new { content = "Query." }));
+        using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(TestContext.Current.CancellationToken));
+        var frames = await AllFrames(reader);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, "the status line went out with the first event");
+        frames[0]["type"]!.GetValue<string>().Should().Be("tool_start");
+        var last = frames[^1];
+        last["type"]!.GetValue<string>().Should().Be("failed");
+        last["code"]!.GetValue<string>().Should().Be(ErrorCodes.ToolExecution);
+        last.ToJsonString().Should().NotContain("boom");
+    }
+
+    [Theory]
+    [InlineData("refused before the model")]
+    [InlineData("failed before the first event")]
+    public async Task AStreamRequestThatFailsBeforeItsFirstEvent_AnswersAsTheJsonRouteDoes(string because)
+    {
+        IChatClient model = because == "refused before the model"
+            ? new ScriptedChatClient(ScriptedChatClient.Says("never"))
+            : new FailingChatClient(new HttpRequestException("quota", null, HttpStatusCode.TooManyRequests));
+        await Start(model);
+        using var http = new HttpClient();
+        var json = because == "refused before the model" ? Json(new { content = "Hi", model = "x" }) : Json(new { content = "Hi" });
+
+        using var response = await SendStream(http, json);
+        var body = JsonNode.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+
+        response.Content.Headers.ContentType!.MediaType.Should().Be("application/json", because);
+        response.StatusCode.Should().Be(because == "refused before the model" ? HttpStatusCode.BadRequest : HttpStatusCode.TooManyRequests, because);
+        body!["code"]!.GetValue<string>().Should().Be(because == "refused before the model" ? AgentRouteErrorCodes.InvalidRequest : ErrorCodes.RateLimit);
+    }
+
     [Fact]
     public async Task AFailedTurn_ReportsItsClass_WithoutTheServicesWords()
     {
