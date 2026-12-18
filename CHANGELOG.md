@@ -12,6 +12,9 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
   join the system instructions under the plugin's name, every turn (IronHive.Agent's `McpServerInstructions`). `serverInstructions: false`
   on an entry in the plugins file leaves that server out.
 
+### Dependencies
+- IronHive.Agent, IronHive.Agent.Ironbees, IronHive.DeepResearch 0.96.0 -> 0.97.0.
+
 ## 0.93.0 — 2026-12-18
 
 ### Added

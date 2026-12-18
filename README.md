@@ -474,6 +474,10 @@ arguments or environment - never from the folder - and an entry names a program 
 file owns what it starts. A relative path, a file that does not exist and a file that cannot be read fail the start (with `run --server`,
 one `start_failed` error event); an entry that cannot connect is reported and the others go on, as with the folder's file.
 
+**What a server says about itself.** The `instructions` an MCP server returns when it is connected (how to use it and its tools) are
+added to the model's system instructions under the plugin's name, every turn; `serverInstructions: false` on an entry leaves that server's
+text out.
+
 `git` reads the repository's own configuration when it runs in the folder, and a copied or restored `.git` folder (`git clone` does not carry
 `.git/config`) can name programs that a plain `git status` starts - an fsmonitor hook, a clean filter named by `.gitattributes` - and hooks
 that `git commit` runs. Turning single keys off does not close this (filter names are free). So under the switch every shell permission rule
