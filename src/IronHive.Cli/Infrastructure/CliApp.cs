@@ -1,0 +1,72 @@
+using IronHive.Cli.Commands;
+using Spectre.Console.Cli;
+
+namespace IronHive.Cli.Infrastructure;
+
+/// <summary>The command line the <c>ironhive</c> program parses: its commands and its parsing rules, in one place a test can run.</summary>
+internal static class CliApp
+{
+    /// <summary>Configures <paramref name="config"/> for the program run with <paramref name="args"/>; a failure the command
+    /// line raises in a machine format is written to <paramref name="stdout"/> (the process's stdout when not given).</summary>
+    public static void Configure(IConfigurator config, string version, IReadOnlyList<string> args, TextWriter? stdout = null)
+    {
+        config.SetApplicationName("ironhive");
+        config.SetApplicationVersion(version);
+
+        // An option no command declares is refused, not dropped: a misspelt --permissions-file would otherwise run on the
+        // working folder's rules while the host believes it supplied its own.
+        config.UseStrictParsing();
+        config.SetExceptionHandler((ex, _) => CommandLineFailure.Report(ex, args, stdout ?? Console.Out));
+
+        config.AddCommand<RunCommand>("run")
+            .WithDescription("Run a single prompt and exit")
+            .WithExample("run", "-p", "\"List all files in the current directory\"");
+
+        config.AddCommand<SetCommand>("set")
+            .WithDescription("Set a configuration value")
+            .WithExample("set", "openai.apiKey", "sk-xxx")
+            .WithExample("set", "anthropic.model", "claude-sonnet-4-20250514");
+
+        config.AddCommand<GetCommand>("get")
+            .WithDescription("Get a configuration value")
+            .WithExample("get", "openai.apiKey")
+            .WithExample("get");
+
+        config.AddCommand<UnsetCommand>("unset")
+            .WithDescription("Remove a configuration value")
+            .WithExample("unset", "openai.apiKey");
+
+        config.AddCommand<ConfigCommand>("config")
+            .WithDescription("Show all configuration")
+            .WithExample("config", "show")
+            .WithExample("config", "path");
+
+        config.AddCommand<ModelsCommand>("models")
+            .WithDescription("List available models from configured providers")
+            .WithExample("models")
+            .WithExample("models", "--provider", "openai")
+            .WithExample("models", "--json");
+
+        config.AddCommand<DoctorCommand>("doctor")
+            .WithDescription("Diagnose configuration and connectivity issues")
+            .WithExample("doctor")
+            .WithExample("doctor", "--verbose");
+
+        config.AddCommand<UpdateCommand>("update")
+            .WithDescription("Check for and install updates")
+            .WithExample("update")
+            .WithExample("update", "--check");
+
+        config.AddCommand<McpCommand>("mcp")
+            .WithDescription("Sign in to MCP servers that protect themselves (OAuth)")
+            .WithExample("mcp", "list")
+            .WithExample("mcp", "login", "<server>")
+            .WithExample("mcp", "logout", "<server>");
+
+        config.AddCommand<SessionsCommand>("sessions")
+            .WithDescription("List and manage conversation sessions")
+            .WithExample("sessions")
+            .WithExample("sessions", "list")
+            .WithExample("sessions", "delete", "<session-id>");
+    }
+}

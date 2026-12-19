@@ -44,28 +44,8 @@ public class DefaultCommand : AsyncCommand<DefaultCommand.Settings>
         _config = config;
     }
 
-    public class Settings : CommandSettings
+    public class Settings : OneShotSettings
     {
-        [CommandOption("-p|--prompt <PROMPT>")]
-        [Description("Run a single prompt and exit")]
-        public string? Prompt { get; init; }
-
-        [CommandOption("-m|--model <MODEL>")]
-        [Description("Model to use (e.g., gpt-4o-mini, llama3.2)")]
-        public string? Model { get; init; }
-
-        [CommandOption("--provider <PROVIDER>")]
-        [Description("Provider (gpustack, openaiCompatible, openai, anthropic, google, xai, ollama, lmstudio, lmsupply)")]
-        public string? Provider { get; init; }
-
-        [CommandOption("--show-tokens")]
-        [Description("Show token usage statistics")]
-        public bool ShowTokens { get; init; }
-
-        [CommandOption("--show-thinking")]
-        [Description("Show thinking/reasoning content from the model")]
-        public bool ShowThinking { get; init; }
-
         [CommandOption("--no-stream")]
         [Description("Disable streaming output (wait for complete response)")]
         public bool NoStream { get; init; }

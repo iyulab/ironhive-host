@@ -463,15 +463,15 @@ A relative `skills.roots` entry and a relative `delegation.agentsDirectory` are 
 joins the system instructions.
 
 A host that runs the agent in a folder other people or the agent itself can write to - an upload, a checkout, a restored workspace - can start it
-with `run --no-workspace-config` or with `IRONHIVE_NO_WORKSPACE_CONFIG=1` in the environment (every command reads the variable; only `run`
-takes the option). Then none of the files above is opened. The global `~/.ironhive/config.yaml` and the process environment configure the run
+with `run --no-workspace-config` or with `IRONHIVE_NO_WORKSPACE_CONFIG=1` in the environment (every command reads the variable; the one-shot forms `run` and
+`ironhive -p` take the option). Then none of the files above is opened. The global `~/.ironhive/config.yaml` and the process environment configure the run
 alone; no MCP plugin is loaded unless the host supplies a plugins file (below; there is no home-level plugins file); a relative `skills.roots` entry or `delegation.agentsDirectory` is
 refused instead of resolved in the folder (for `skills.roots` a `~/...` or absolute path is used as written; `delegation.agentsDirectory` must be absolute, and delegation is left off with a warning otherwise). The folder is
 still where the agent works, and its `AGENTS.md` still reaches the model - it is the project's instructions, not configuration. One line on
 stderr says what was skipped.
 
 **Giving the engine its own MCP plugins.** The plugin files above are the one configuration with no layer outside the folder, so a host that
-turns the folder off would be left with no plugins at all. `run --plugins-file <absolute path>` (or `IRONHIVE_PLUGINS_FILE=<absolute path>`
+turns the folder off would be left with no plugins at all. `run --plugins-file <absolute path>` (also `ironhive -p`) (or `IRONHIVE_PLUGINS_FILE=<absolute path>`
 for every command; the option wins) names a plugins file - `.json`, `.yaml` or `.yml`, the same format as `.ironhive/plugins.*` - that the
 host itself supplies. It is read with or without `--no-workspace-config`, and when it is given it is the run's **only** plugin source: the
 folder's `.ironhive/plugins.*` and `plugins.*` are not read beside it (nothing is merged). The path is taken only from the process's own
@@ -493,7 +493,7 @@ block sets `clientId` (without one the client registers itself), `callbackPort` 
 time) and `scopes`. An entry with its own `headers` or `headerSources` is not signed in to unless it has the block, and an `Authorization`
 header beside the block is refused.
 
-**Giving the engine its own permission rules.** `run --permissions-file <absolute path>` (or `IRONHIVE_PERMISSIONS_FILE=<absolute path>`
+**Giving the engine its own permission rules.** `run --permissions-file <absolute path>` (also `ironhive -p`) (or `IRONHIVE_PERMISSIONS_FILE=<absolute path>`
 for every command; the option wins) names a permission file - `.json`, `.yaml` or `.yml`, the same format as `.ironhive/permissions.*` -
 that the host itself supplies. It is read with or without `--no-workspace-config`, and when it is given it is the run's **only** source of
 permission rules: the folder's `.ironhive/permissions.*` and the `permissions` section of `config.yaml` (global or project) are not used

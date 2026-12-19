@@ -50,45 +50,15 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
         _errorRecovery = errorRecovery;
     }
 
-    public class Settings : CommandSettings
+    public class Settings : OneShotSettings
     {
         [CommandArgument(0, "[PROMPT]")]
         [Description("The prompt to execute")]
         public string? PromptArg { get; init; }
 
-        [CommandOption("-p|--prompt <PROMPT>")]
-        [Description("The prompt to execute (alternative to argument)")]
-        public string? PromptOption { get; init; }
-
-        [CommandOption("-m|--model <MODEL>")]
-        [Description("Model to use")]
-        public string? Model { get; init; }
-
-        [CommandOption("--provider <PROVIDER>")]
-        [Description("Provider (gpustack, openaiCompatible, openai, anthropic, google, xai, ollama, lmstudio, lmsupply)")]
-        public string? Provider { get; init; }
-
         [CommandOption("--json")]
         [Description("Output the result as JSON: content, stop_reason, duration_ms, tool call counts, usage")]
         public bool Json { get; init; }
-
-        // Read before the container is built (Program.cs), because the configuration is assembled then; declared here so the
-        // parser accepts it and `run --help` lists it. IRONHIVE_NO_WORKSPACE_CONFIG=1 does the same for every command.
-        [CommandOption("--no-workspace-config")]
-        [Description("Do not read the working folder as configuration: .env, .ironhive/config.yaml, permissions and plugin files, and a plugins.* file at its root are skipped; relative skills.roots and delegation.agentsDirectory are refused (env: IRONHIVE_NO_WORKSPACE_CONFIG=1)")]
-        public bool NoWorkspaceConfig { get; init; }
-
-        // Read before the container is built, like the switch above. The host's own plugin source: the one way to give the engine MCP
-        // plugins when the working folder is not read as configuration. Read with or without the switch.
-        [CommandOption("--plugins-file <PATH>")]
-        [Description("MCP plugins file the host supplies (absolute path; .json, .yaml or .yml). It is then the only plugin source: the working folder's plugin files are not read, with or without --no-workspace-config (env: IRONHIVE_PLUGINS_FILE)")]
-        public string? PluginsFile { get; init; }
-
-        // Read before the container is built, like the two above. The host's own permission rules: with the switch on, the only
-        // other place rules can come from is the global config.yaml.
-        [CommandOption("--permissions-file <PATH>")]
-        [Description("Permission file the host supplies (absolute path; .json, .yaml or .yml, the format of .ironhive/permissions.*). It is then the only source of permission rules: the working folder's permission file and the permissions section of config.yaml are not used, with or without --no-workspace-config (env: IRONHIVE_PERMISSIONS_FILE)")]
-        public string? PermissionsFile { get; init; }
 
         [CommandOption("--max-iterations <N>")]
         [Description("Model-call rounds allowed in this turn (overrides chatBehavior.maximumIterationsPerRequest)")]
@@ -110,14 +80,6 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
         [Description("Stop the run after this many seconds (stop_reason \"timeout\", exit code 2)")]
         public int? TimeoutSeconds { get; init; }
 
-        [CommandOption("--show-tokens")]
-        [Description("Show token usage statistics")]
-        public bool ShowTokens { get; init; }
-
-        [CommandOption("--show-thinking")]
-        [Description("Show thinking/reasoning content from the model")]
-        public bool ShowThinking { get; init; }
-
         [CommandOption("--server")]
         [Description("Run in server mode (JSON Lines stdin/stdout)")]
         public bool Server { get; init; }
@@ -134,7 +96,7 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
         [Description("Custom commit message (default: auto-generated from prompt)")]
         public string? CommitMessage { get; init; }
 
-        public string? GetPrompt() => PromptArg ?? PromptOption;
+        public string? GetPrompt() => PromptArg ?? Prompt;
 
         public override ValidationResult Validate()
         {

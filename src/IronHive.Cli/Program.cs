@@ -31,62 +31,7 @@ try
         ?? Assembly.GetExecutingAssembly().GetName().Version?.ToString()
         ?? "0.0.0";
 
-    app.Configure(config =>
-    {
-        config.SetApplicationName("ironhive");
-        config.SetApplicationVersion(version);
-
-        config.AddCommand<RunCommand>("run")
-            .WithDescription("Run a single prompt and exit")
-            .WithExample("run", "-p", "\"List all files in the current directory\"");
-
-        config.AddCommand<SetCommand>("set")
-            .WithDescription("Set a configuration value")
-            .WithExample("set", "openai.apiKey", "sk-xxx")
-            .WithExample("set", "anthropic.model", "claude-sonnet-4-20250514");
-
-        config.AddCommand<GetCommand>("get")
-            .WithDescription("Get a configuration value")
-            .WithExample("get", "openai.apiKey")
-            .WithExample("get");
-
-        config.AddCommand<UnsetCommand>("unset")
-            .WithDescription("Remove a configuration value")
-            .WithExample("unset", "openai.apiKey");
-
-        config.AddCommand<ConfigCommand>("config")
-            .WithDescription("Show all configuration")
-            .WithExample("config", "show")
-            .WithExample("config", "path");
-
-        config.AddCommand<ModelsCommand>("models")
-            .WithDescription("List available models from configured providers")
-            .WithExample("models")
-            .WithExample("models", "--provider", "openai")
-            .WithExample("models", "--json");
-
-        config.AddCommand<DoctorCommand>("doctor")
-            .WithDescription("Diagnose configuration and connectivity issues")
-            .WithExample("doctor")
-            .WithExample("doctor", "--verbose");
-
-        config.AddCommand<UpdateCommand>("update")
-            .WithDescription("Check for and install updates")
-            .WithExample("update")
-            .WithExample("update", "--check");
-
-        config.AddCommand<McpCommand>("mcp")
-            .WithDescription("Sign in to MCP servers that protect themselves (OAuth)")
-            .WithExample("mcp", "list")
-            .WithExample("mcp", "login", "<server>")
-            .WithExample("mcp", "logout", "<server>");
-
-        config.AddCommand<SessionsCommand>("sessions")
-            .WithDescription("List and manage conversation sessions")
-            .WithExample("sessions")
-            .WithExample("sessions", "list")
-            .WithExample("sessions", "delete", "<session-id>");
-    });
+    app.Configure(config => CliApp.Configure(config, version, args));
 
     // A prompt that starts with a dash (a bullet list) is a value, not an option - see PromptArguments.
     return await app.RunAsync(PromptArguments.Normalize(args));

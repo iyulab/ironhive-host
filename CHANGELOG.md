@@ -7,6 +7,15 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
 
 ## [Unreleased]
 
+### Changed
+- **Breaking (by observation): an option no command declares is refused with exit code 1.** It used to be dropped and the command ran
+  without it, so a misspelt `--permissions-file` ran on the working folder's rules. Text output prints the parser's message; under
+  `-o json|jsonl` and `run --json` the refusal is the format's failure object on stdout. Every other command-line failure (a value
+  that does not parse, a settings check such as `--max-iterations 0`) also exits 1 where it exited -1, with the same failure
+  object under a machine format. `ironhive -p` now also takes
+  `--no-workspace-config`, `--plugins-file` and `--permissions-file`, as `run` does. Migration: remove options the command does not
+  declare (`ironhive <command> --help` lists them).
+
 ### Fixed
 - **Breaking (by observation): `-p --output json|jsonl` writes only its documented objects to stdout.** The notices `Resuming session`,
   `Forked session`, `Restored N messages`, the interrupt notice on Ctrl+C and the update notice used to share stdout with the

@@ -105,7 +105,7 @@ public sealed class RunCommandOutcomeTests
         var (command, loop, _) = Command();
         Streams(loop, Final(reason));
 
-        var (code, json) = await RunJsonAsync(command, new RunCommand.Settings { PromptOption = "task", Json = true });
+        var (code, json) = await RunJsonAsync(command, new RunCommand.Settings { Prompt = "task", Json = true });
 
         code.Should().Be(exit);
         json.GetProperty("stop_reason").GetString().Should().Be(text);
@@ -121,7 +121,7 @@ public sealed class RunCommandOutcomeTests
         Streams(loop, Final(TurnStopReason.Completed,
             Call(true), Call(false, ToolCallRefusalKind.ApprovalUnavailable), Call(false, ToolCallRefusalKind.Denied), Call(false)));
 
-        var (_, json) = await RunJsonAsync(command, new RunCommand.Settings { PromptOption = "task", Json = true });
+        var (_, json) = await RunJsonAsync(command, new RunCommand.Settings { Prompt = "task", Json = true });
 
         json.GetProperty("tool_calls").GetInt32().Should().Be(4);
         json.GetProperty("refused_tool_calls").GetInt32().Should().Be(2);
@@ -138,7 +138,7 @@ public sealed class RunCommandOutcomeTests
             Call(false) with { Arguments = longArguments, Result = "disk full" },
             Call(false, ToolCallRefusalKind.RepeatedCall) with { ToolName = "describe_image", Result = "'describe_image' already ran 3 times" }));
 
-        var (_, json) = await RunJsonAsync(command, new RunCommand.Settings { PromptOption = "task", Json = true });
+        var (_, json) = await RunJsonAsync(command, new RunCommand.Settings { Prompt = "task", Json = true });
 
         var calls = json.GetProperty("calls").EnumerateArray().ToList();
         calls.Select(c => c.GetProperty("outcome").GetString()).Should().Equal("ok", "failed", "refused");
@@ -163,7 +163,7 @@ public sealed class RunCommandOutcomeTests
 
         using var stdout = new StringWriter();
         var code = await command.RunOnceAsync(
-            new RunCommand.Settings { PromptOption = "task", Json = true, TimeoutSeconds = 60 }, stdout, caller.Token);
+            new RunCommand.Settings { Prompt = "task", Json = true, TimeoutSeconds = 60 }, stdout, caller.Token);
         var json = JsonElement.Parse(stdout.ToString());
 
         code.Should().Be(130);
@@ -177,7 +177,7 @@ public sealed class RunCommandOutcomeTests
         StallsAfter(loop);
 
 
-        var (code, json) = await RunJsonAsync(command, new RunCommand.Settings { PromptOption = "task", Json = true, TimeoutSeconds = 1 });
+        var (code, json) = await RunJsonAsync(command, new RunCommand.Settings { Prompt = "task", Json = true, TimeoutSeconds = 1 });
 
         code.Should().Be(2);
         json.GetProperty("stop_reason").GetString().Should().Be("timeout");
@@ -199,7 +199,7 @@ public sealed class RunCommandOutcomeTests
             new AgentResponseChunk { TextDelta = "Now writing the fix." },
             Started("c3", "write_file", "{\"path\":\"b.txt\"}"));
 
-        var (code, json) = await RunJsonAsync(command, new RunCommand.Settings { PromptOption = "task", Json = true, TimeoutSeconds = 1 });
+        var (code, json) = await RunJsonAsync(command, new RunCommand.Settings { Prompt = "task", Json = true, TimeoutSeconds = 1 });
 
         code.Should().Be(2);
         json.GetProperty("stop_reason").GetString().Should().Be("timeout");
@@ -221,7 +221,7 @@ public sealed class RunCommandOutcomeTests
         loop.RunStreamingAsync("task", Arg.Any<CancellationToken>()).Returns(call => CancelAfterOneCall(caller, call.ArgAt<CancellationToken>(1)));
 
         using var stdout = new StringWriter();
-        var code = await command.RunOnceAsync(new RunCommand.Settings { PromptOption = "task", Json = true }, stdout, caller.Token);
+        var code = await command.RunOnceAsync(new RunCommand.Settings { Prompt = "task", Json = true }, stdout, caller.Token);
         var json = JsonElement.Parse(stdout.ToString());
 
         code.Should().Be(130);
@@ -247,7 +247,7 @@ public sealed class RunCommandOutcomeTests
             new AgentResponseChunk { TextDelta = "partial text the record supersedes" },
             Final(TurnStopReason.Completed, Call(true)) with { Addendum = "note" });
 
-        var (_, json) = await RunJsonAsync(command, new RunCommand.Settings { PromptOption = "task", Json = true });
+        var (_, json) = await RunJsonAsync(command, new RunCommand.Settings { Prompt = "task", Json = true });
 
         json.GetProperty("content").GetString().Should().Be("answer\n\nnote");
         json.GetProperty("error").ValueKind.Should().Be(JsonValueKind.Null);
@@ -262,7 +262,7 @@ public sealed class RunCommandOutcomeTests
             .ThrowsAsync(new InvalidOperationException("No provider configured."));
         var command = new RunCommand(factory);
 
-        var (code, json) = await RunJsonAsync(command, new RunCommand.Settings { PromptOption = "task", Json = true });
+        var (code, json) = await RunJsonAsync(command, new RunCommand.Settings { Prompt = "task", Json = true });
 
         code.Should().Be(1);
         json.GetProperty("stop_reason").GetString().Should().Be("error");
@@ -293,7 +293,7 @@ public sealed class RunCommandOutcomeTests
         var (command, loop, _) = Command();
         loop.RunStreamingAsync("task", Arg.Any<CancellationToken>()).Returns(_ => Throws(error));
 
-        var (code, json) = await RunJsonAsync(command, new RunCommand.Settings { PromptOption = "task", Json = true });
+        var (code, json) = await RunJsonAsync(command, new RunCommand.Settings { Prompt = "task", Json = true });
 
         code.Should().Be(1);
         json.GetProperty("stop_reason").GetString().Should().Be("error");
@@ -314,7 +314,7 @@ public sealed class RunCommandOutcomeTests
         var (command, loop, _) = Command();
         Streams(loop, Final(TurnStopReason.Completed));
 
-        var (_, json) = await RunJsonAsync(command, new RunCommand.Settings { PromptOption = "task", Json = true });
+        var (_, json) = await RunJsonAsync(command, new RunCommand.Settings { Prompt = "task", Json = true });
 
         json.GetProperty("error_kind").ValueKind.Should().Be(JsonValueKind.Null);
     }
@@ -330,7 +330,7 @@ public sealed class RunCommandOutcomeTests
             return Replay([Final(TurnStopReason.Completed)], call.ArgAt<CancellationToken>(1));
         });
 
-        await RunJsonAsync(command, new RunCommand.Settings { PromptOption = "task", Json = true, MaxIterations = 40 });
+        await RunJsonAsync(command, new RunCommand.Settings { Prompt = "task", Json = true, MaxIterations = 40 });
 
         capWhenCreated.Should().Be(40);
         new IronHiveConfig().ChatBehavior.MaximumIterationsPerRequest.Should().NotBe(40, "the positive control: 40 is not the default");
@@ -347,7 +347,7 @@ public sealed class RunCommandOutcomeTests
             return Replay([Final(TurnStopReason.Completed)], call.ArgAt<CancellationToken>(1));
         });
 
-        await RunJsonAsync(command, new RunCommand.Settings { PromptOption = "task", Json = true, ToolTimeoutSeconds = 45 });
+        await RunJsonAsync(command, new RunCommand.Settings { Prompt = "task", Json = true, ToolTimeoutSeconds = 45 });
 
         limitWhenRun.Should().Be(45);
         new IronHiveConfig().ChatBehavior.ToolCallTimeoutSeconds.Should().BeNull("the positive control: no limit by default");
@@ -370,7 +370,7 @@ public sealed class RunCommandOutcomeTests
             return Replay([Final(TurnStopReason.Completed)], call.ArgAt<CancellationToken>(1));
         });
 
-        await RunJsonAsync(command, new RunCommand.Settings { PromptOption = "task", Json = true, MaxOutputTokens = 16384 });
+        await RunJsonAsync(command, new RunCommand.Settings { Prompt = "task", Json = true, MaxOutputTokens = 16384 });
 
         capWhenRun.Should().Be(16384);
     }

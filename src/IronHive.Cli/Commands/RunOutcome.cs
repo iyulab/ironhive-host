@@ -152,11 +152,12 @@ internal static class RunOutcome
     private static string Cut(string text) => text.Length <= CallTextLimit ? text : string.Concat(text.AsSpan(0, CallTextLimit), "…");
 
     /// <summary>The <c>--json</c> document of a run that did not produce a turn (an error, or the timeout).</summary>
-    public static string FailureJson(string stopReason, string error, long durationMs) => JsonSerializer.Serialize(new
+    public static string FailureJson(string stopReason, string error, long durationMs, string? sessionId = null, string? errorKind = null) => JsonSerializer.Serialize(new
     {
         error,
-        error_kind = stopReason == ErrorReason ? RunErrorKind : null,
+        error_kind = errorKind ?? (stopReason == ErrorReason ? RunErrorKind : null),
         stop_reason = stopReason,
         duration_ms = durationMs,
+        session_id = sessionId,
     }, JsonOptions);
 }
