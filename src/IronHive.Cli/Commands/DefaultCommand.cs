@@ -24,6 +24,10 @@ public class DefaultCommand : AsyncCommand<DefaultCommand.Settings>
     private readonly IronHiveConfig _config;
     private SessionTurnRecorder? _recorder;
 
+    // Where notices go - session restored / forked, mode, interrupt, update available. Under --output json|jsonl stdout carries
+    // only the documented objects, so notices go to stderr there; otherwise they stay on the console as before.
+    private IAnsiConsole _notices = AnsiConsole.Console;
+
     public DefaultCommand(
         IAgentLoopFactory factory,
         IUsageTracker usageTracker,
@@ -108,6 +112,11 @@ public class DefaultCommand : AsyncCommand<DefaultCommand.Settings>
             UpdateChecker.StartBackgroundCheck(_updateService, _config.Update);
         }
 
+        var machineOutput = IsMachineOutput(settings);
+        _notices = machineOutput
+            ? AnsiConsole.Create(new AnsiConsoleSettings { Ansi = AnsiSupport.No, ColorSystem = ColorSystemSupport.NoColors, Out = new AnsiConsoleOutput(Console.Error) })
+            : AnsiConsole.Console;
+
         // Handle session resumption
         Session? session = null;
         var projectPath = Directory.GetCurrentDirectory();
@@ -118,11 +127,11 @@ public class DefaultCommand : AsyncCommand<DefaultCommand.Settings>
             session = await _sessionManager.GetLatestSessionAsync(projectPath, cancellationToken: cancellationToken);
             if (session is null)
             {
-                AnsiConsole.MarkupLine("[yellow]No previous session found. Starting new session.[/]");
+                _notices.MarkupLine("[yellow]No previous session found. Starting new session.[/]");
             }
             else
             {
-                AnsiConsole.MarkupLine($"[grey]Continuing session: [cyan]{session.Id}[/][/]");
+                _notices.MarkupLine($"[grey]Continuing session: [cyan]{session.Id}[/][/]");
             }
         }
         else if (resuming)
@@ -130,8 +139,7 @@ public class DefaultCommand : AsyncCommand<DefaultCommand.Settings>
             session = await _sessionManager.LoadSessionAsync(settings.ResumeSessionId!, cancellationToken: cancellationToken);
             if (session is null)
             {
-                AnsiConsole.MarkupLine($"[red]Session not found: {settings.ResumeSessionId}[/]");
-                return 1;
+                return FailBeforeStart(settings, $"Session not found: {settings.ResumeSessionId}");
             }
         }
 
@@ -149,8 +157,7 @@ public class DefaultCommand : AsyncCommand<DefaultCommand.Settings>
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             // A provider that cannot be used - not configured, or refused by its settings - ends the session as an error.
-            AnsiConsole.MarkupLine($"[red]Error:[/] {Markup.Escape(ex.Message)}");
-            return 1;
+            return FailBeforeStart(settings, ex.Message);
         }
 
         try
@@ -159,11 +166,11 @@ public class DefaultCommand : AsyncCommand<DefaultCommand.Settings>
             {
                 var originalId = session!.Id;
                 session = await _sessionManager.ForkSessionAsync(session, cancellationToken: cancellationToken);
-                AnsiConsole.MarkupLine($"[grey]Forked session [cyan]{originalId}[/] → [cyan]{session.Id}[/][/]");
+                _notices.MarkupLine($"[grey]Forked session [cyan]{originalId}[/] → [cyan]{session.Id}[/][/]");
             }
             else if (resuming)
             {
-                AnsiConsole.MarkupLine($"[grey]Resuming session: [cyan]{session!.Id}[/][/]");
+                _notices.MarkupLine($"[grey]Resuming session: [cyan]{session!.Id}[/][/]");
             }
 
             // Create new session if not resuming
@@ -184,7 +191,7 @@ public class DefaultCommand : AsyncCommand<DefaultCommand.Settings>
                 {
                     info.Add($"model: [cyan]{settings.Model}[/]");
                 }
-                AnsiConsole.MarkupLine($"[grey]Using {string.Join(", ", info)}[/]");
+                _notices.MarkupLine($"[grey]Using {string.Join(", ", info)}[/]");
             }
 
             // Restore context if resuming session
@@ -195,7 +202,7 @@ public class DefaultCommand : AsyncCommand<DefaultCommand.Settings>
                 if (restoredMessages.Count > 0)
                 {
                     agentLoop.InitializeHistory(restoredMessages);
-                    AnsiConsole.MarkupLine($"[grey]Restored {restoredMessages.Count} messages from session history.[/]");
+                    _notices.MarkupLine($"[grey]Restored {restoredMessages.Count} messages from session history.[/]");
                 }
             }
 
@@ -203,10 +210,10 @@ public class DefaultCommand : AsyncCommand<DefaultCommand.Settings>
             if (settings.PlanMode || settings.DryRun)
             {
                 _modeManager.Fire(ModeTrigger.StartPlanning);
-                AnsiConsole.MarkupLine("[grey]Mode: [yellow]Planning[/] (read-only)[/]");
+                _notices.MarkupLine("[grey]Mode: [yellow]Planning[/] (read-only)[/]");
                 if (settings.DryRun)
                 {
-                    AnsiConsole.MarkupLine("[grey]Dry-run: [yellow]enabled[/] (no execution)[/]");
+                    _notices.MarkupLine("[grey]Dry-run: [yellow]enabled[/] (no execution)[/]");
                 }
             }
             else
@@ -223,14 +230,14 @@ public class DefaultCommand : AsyncCommand<DefaultCommand.Settings>
                 if (cancelCount >= 2)
                 {
                     // Force exit on second Ctrl+C
-                    AnsiConsole.MarkupLine("\n[red]Force exit.[/]");
+                    _notices.MarkupLine("\n[red]Force exit.[/]");
                     Environment.Exit(130);
                     return;
                 }
 
                 e.Cancel = true;
                 cts.Cancel();
-                AnsiConsole.MarkupLine("\n[yellow]Interrupting... (press Ctrl+C again to force exit)[/]");
+                _notices.MarkupLine("\n[yellow]Interrupting... (press Ctrl+C again to force exit)[/]");
             };
 
             // Single prompt mode
@@ -259,39 +266,39 @@ public class DefaultCommand : AsyncCommand<DefaultCommand.Settings>
             else
             {
                 // Normal mode: display notification if background check found an update
-                UpdateChecker.DisplayUpdateNotificationIfAvailable();
+                UpdateChecker.DisplayUpdateNotificationIfAvailable(_notices);
             }
         }
     }
 
     private async Task CheckAndDisplayUpdateAsync(CancellationToken cancellationToken)
     {
-        AnsiConsole.WriteLine();
-        AnsiConsole.Write(new Rule("[blue]Update Check[/]").RuleStyle("grey"));
+        _notices.WriteLine();
+        _notices.Write(new Rule("[blue]Update Check[/]").RuleStyle("grey"));
 
         UpdateInfo updateInfo;
         try
         {
-            updateInfo = await AnsiConsole.Status()
+            updateInfo = await _notices.Status()
                 .Spinner(Spinner.Known.Dots)
                 .SpinnerStyle(Style.Parse("blue"))
                 .StartAsync("Checking for updates...", _ => _updateService.CheckForUpdateAsync(cancellationToken));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            AnsiConsole.MarkupLine($"[grey]Could not check for updates: {Markup.Escape(ex.Message)}[/]");
+            _notices.MarkupLine($"[grey]Could not check for updates: {Markup.Escape(ex.Message)}[/]");
             return;
         }
 
         if (updateInfo.IsUpdateAvailable)
         {
-            AnsiConsole.MarkupLine($"[green]New version available: v{updateInfo.LatestVersion}[/]");
-            AnsiConsole.MarkupLine($"[grey]Current version: v{updateInfo.CurrentVersion}[/]");
-            AnsiConsole.MarkupLine("[grey]Run [cyan]ironhive update[/] to update.[/]");
+            _notices.MarkupLine($"[green]New version available: v{updateInfo.LatestVersion}[/]");
+            _notices.MarkupLine($"[grey]Current version: v{updateInfo.CurrentVersion}[/]");
+            _notices.MarkupLine("[grey]Run [cyan]ironhive update[/] to update.[/]");
         }
         else
         {
-            AnsiConsole.MarkupLine($"[green]You are running the latest version (v{updateInfo.CurrentVersion}).[/]");
+            _notices.MarkupLine($"[green]You are running the latest version (v{updateInfo.CurrentVersion}).[/]");
         }
     }
 
@@ -467,6 +474,29 @@ public class DefaultCommand : AsyncCommand<DefaultCommand.Settings>
         WriteIndented = false,
         DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
     };
+
+    private static bool IsMachineOutput(Settings settings) =>
+        settings.OutputFormat?.ToLowerInvariant() is "json" or "jsonl";
+
+    // A run that ends before its prompt starts: under --output json|jsonl the failure is the one documented error object on
+    // stdout (the same shape a failing prompt writes), otherwise the red line as before.
+    private static int FailBeforeStart(Settings settings, string message)
+    {
+        switch (settings.OutputFormat?.ToLowerInvariant())
+        {
+            case "json":
+                OutputJson(new { error = message, code = 1 });
+                break;
+            case "jsonl":
+                OutputJsonLine(new { type = "error", error = message });
+                break;
+            default:
+                AnsiConsole.MarkupLine($"[red]Error:[/] {Markup.Escape(message)}");
+                break;
+        }
+
+        return 1;
+    }
 
     private static void OutputJson(object obj)
     {

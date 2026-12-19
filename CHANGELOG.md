@@ -5,6 +5,15 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to 0.x pre-1.0 versioning (breaking changes are expected).
 
+## [Unreleased]
+
+### Fixed
+- **Breaking (by observation): `-p --output json|jsonl` writes only its documented objects to stdout.** The notices `Resuming session`,
+  `Forked session`, `Restored N messages`, the interrupt notice on Ctrl+C and the update notice used to share stdout with the
+  records, so a reader that parses every line failed on each resumed turn; they now go to stderr. A run that ends before its prompt
+  starts (unknown `-r` id, unusable provider) now writes the format's error object instead of a text line. Migration: read notices
+  from stderr if you used them; a non-JSON line on stdout is no longer expected.
+
 ## 0.96.0 — 2026-12-19
 
 ### Added

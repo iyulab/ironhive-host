@@ -163,6 +163,11 @@ run is slower (model download + load); later runs start from the cache.
 or a script. Fields that would otherwise serialize as `null` (`sessionId`, `usage`, `thinking`,
 `toolCalls`) are **omitted from the object entirely** rather than written as `null`.
 
+Under `json`/`jsonl`, stdout carries only these objects. Notices - `Resuming session`, `Forked session`, `Restored N messages`,
+the interrupt notice on Ctrl+C, an available update - go to stderr. A run that ends before its prompt starts (an unknown `-r` id,
+a provider that cannot be used) writes the same error object: `{ "error": "<message>", "code": 1 }` for `json`,
+`{ "type": "error", "error": "<message>" }` (with no `start` before it) for `jsonl`.
+
 **`--output json`** (single response, `-p`/`--prompt`):
 
 ```jsonc

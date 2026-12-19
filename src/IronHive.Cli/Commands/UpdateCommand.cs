@@ -244,15 +244,17 @@ public static class UpdateChecker
     /// <summary>
     /// Displays update notification if an update is available.
     /// </summary>
-    public static void DisplayUpdateNotificationIfAvailable()
+    /// <param name="console">Where the notice goes - stderr when the run writes machine output to stdout.</param>
+    public static void DisplayUpdateNotificationIfAvailable(IAnsiConsole console)
     {
+        ArgumentNullException.ThrowIfNull(console);
         var info = _cachedUpdateInfo;
         if (info?.IsUpdateAvailable == true)
         {
-            AnsiConsole.WriteLine();
-            AnsiConsole.Write(new Rule("[yellow]Update Available[/]").RuleStyle("grey"));
-            AnsiConsole.MarkupLine($"[grey]A new version ([green]v{info.LatestVersion}[/]) is available. Run [cyan]ironhive update[/] to update.[/]");
-            AnsiConsole.WriteLine();
+            console.WriteLine();
+            console.Write(new Rule("[yellow]Update Available[/]").RuleStyle("grey"));
+            console.MarkupLine($"[grey]A new version ([green]v{info.LatestVersion}[/]) is available. Run [cyan]ironhive update[/] to update.[/]");
+            console.WriteLine();
         }
     }
 }
