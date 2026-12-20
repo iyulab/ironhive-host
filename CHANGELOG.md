@@ -5,7 +5,7 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to 0.x pre-1.0 versioning (breaking changes are expected).
 
-## [Unreleased]
+## 0.97.0 — 2026-12-20
 
 ### Added
 - **`--session-id <ID>` works for a one-shot run (`-p`, `run`) and the interactive mode: it continues the session with that id, history
