@@ -382,6 +382,7 @@ public sealed class WorkspaceConfigSwitchTests : IDisposable
     [Theory]
     [InlineData(new[] { "run", "--plugins-file", "/etc/p.yaml" }, null, "/etc/p.yaml")]
     [InlineData(new[] { "run", "--plugins-file=/etc/p.yaml", "-p", "hi" }, null, "/etc/p.yaml")]
+    [InlineData(new[] { "run", "--plugins-file:/etc/p.yaml", "-p", "hi" }, null, "/etc/p.yaml")]
     [InlineData(new[] { "run", "-p", "hi" }, "/env/p.yaml", "/env/p.yaml")]
     [InlineData(new[] { "run", "--plugins-file", "/opt/p.yaml" }, "/env/p.yaml", "/opt/p.yaml")]
     [InlineData(new[] { "run", "--plugins-file" }, "/env/p.yaml", "")]
@@ -401,6 +402,24 @@ public sealed class WorkspaceConfigSwitchTests : IDisposable
 
         WorkspaceConfigPolicy.From(args, null).SkipsWorkingFolder.Should().Be(skip);
     }
+
+    // The parser accepts a value after "=" and after ":"; a form only the parser knows would be a rule file nobody reads.
+    [Fact]
+    public void ThePermissionsFile_IsReadInEveryFormTheParserAccepts()
+    {
+        foreach (var form in new[] { "--permissions-file=/etc/r.yaml", "--permissions-file:/etc/r.yaml" })
+        {
+            WorkspaceConfigPolicy.From(["run", form], null).PermissionsFile.Should().Be("/etc/r.yaml", form);
+        }
+    }
+
+    [Theory]
+    [InlineData("--no-workspace-config=true", true)]
+    [InlineData("--no-workspace-config:true", true)]
+    [InlineData("--no-workspace-config=false", false)]
+    [InlineData("--no-workspace-configs", false)]
+    public void TheSwitch_IsReadWithItsValue(string argument, bool skips) =>
+        WorkspaceConfigPolicy.From(["run", argument], null).SkipsWorkingFolder.Should().Be(skips);
 
     [Fact]
     public void WithoutAPluginsFile_ThePolicyIsTheSharedInstance()

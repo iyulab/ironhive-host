@@ -86,9 +86,11 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
                 return ValidationResult.Error("The prompt is given twice: as the argument and with --prompt.");
             }
 
-            if (Server && (PromptFile is not null || OutputFormat is not null || Continue || ResumeSessionId is not null || Fork || PlanMode || DryRun))
+            if (Server && (GivenPrompt is not null || PromptFile is not null || OutputFormat is not null || Json || Continue
+                || ResumeSessionId is not null || Fork || PlanMode || DryRun || AutoCommit || TimeoutSeconds is not null))
             {
-                return ValidationResult.Error("--prompt-file, --output, --continue, --resume, --fork, --plan and --dry-run do not apply to --server.");
+                return ValidationResult.Error(
+                    "A prompt, --output, --json, --continue, --resume, --fork, --plan, --dry-run, --auto-commit and --timeout do not apply to --server.");
             }
 
             return base.Validate();

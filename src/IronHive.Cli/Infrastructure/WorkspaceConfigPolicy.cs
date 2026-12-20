@@ -119,6 +119,11 @@ public sealed class WorkspaceConfigPolicy
             {
                 skips = true;
             }
+            else if (TryReadAttached(argument, OptionName, out var flag))
+            {
+                // Fails closed, as the variable does: only an explicit false leaves the switch off.
+                skips = !string.Equals(flag, "false", StringComparison.OrdinalIgnoreCase);
+            }
             else if (TryReadValue(tokens, ref i, PluginsFileOptionName, out var plugins))
             {
                 pluginsFile = plugins;
@@ -148,7 +153,7 @@ public sealed class WorkspaceConfigPolicy
     private static string? Named(string? environmentValue) =>
         string.IsNullOrWhiteSpace(environmentValue) ? null : environmentValue.Trim();
 
-    // "--option value" or "--option=value". The value is the next token, whatever it looks like; a missing one reads as an
+    // "--option value", "--option=value" or "--option:value" - every form the parser accepts. The value is the next token, whatever it looks like; a missing one reads as an
     // empty value (the parser refuses it).
     private static bool TryReadValue(List<string> tokens, ref int index, string option, out string value)
     {
@@ -159,7 +164,13 @@ public sealed class WorkspaceConfigPolicy
             return true;
         }
 
-        if (argument.StartsWith(option + "=", StringComparison.Ordinal))
+        return TryReadAttached(argument, option, out value);
+    }
+
+    private static bool TryReadAttached(string argument, string option, out string value)
+    {
+        if (argument.Length > option.Length && argument[option.Length] is '=' or ':'
+            && argument.StartsWith(option, StringComparison.Ordinal))
         {
             value = argument[(option.Length + 1)..];
             return true;

@@ -34,6 +34,12 @@ public sealed class MachineOutputStdoutTests : IDisposable
     public void Dispose()
     {
         Directory.SetCurrentDirectory(_previous);
+        // git writes its objects read-only
+        foreach (var file in new DirectoryInfo(_folder).EnumerateFiles("*", SearchOption.AllDirectories))
+        {
+            file.IsReadOnly = false;
+        }
+
         Directory.Delete(_folder, recursive: true);
         _env.Dispose();
     }
@@ -349,6 +355,69 @@ public sealed class MachineOutputStdoutTests : IDisposable
 
         run.Exit.Should().Be(1);
         (run.Out + run.Err).Should().Contain("A prompt is required.");
+    }
+
+    [Fact]
+    public async Task WhereNoSessionCanBeWritten_ARunThatNamesNoneGoesOn_AndOneThatNamesItFails()
+    {
+        var (app, _) = Assemble();
+        await File.WriteAllTextAsync(Path.Combine(_folder, "sessions"), "in the way", Ct);
+
+        var unnamed = await RunAsync(app, ["-p", "hi", "-o", "jsonl"]);
+        var named = await RunAsync(app, ["-p", "hi", "--session-id", "mine"]);
+
+        unnamed.Exit.Should().Be(0);
+        unnamed.Err.Should().Contain("not recorded in a session");
+        JsonElement.Parse(unnamed.Out.Split('\n', StringSplitOptions.RemoveEmptyEntries)[^1]).GetProperty("session_id").ValueKind.Should().Be(JsonValueKind.Null);
+        named.Exit.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(TurnStopReason.Completed, "Changes committed")]
+    [InlineData(TurnStopReason.StepLimit, "Auto-commit skipped: the run stopped")]
+    public async Task AutoCommit_CommitsOnlyARunThatCompletes(TurnStopReason stop, string expected)
+    {
+        var (app, _) = Assemble(stop);
+        foreach (var arguments in new[] { "init -q", "config user.name t", "config user.email t@example.com" })
+        {
+            using var git = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("git", arguments) { WorkingDirectory = _folder })!;
+            await git.WaitForExitAsync(Ct);
+        }
+
+        await File.WriteAllTextAsync(Path.Combine(_folder, "changed.txt"), "x", Ct);
+
+        var run = await RunAsync(app, ["-p", "hi", "--auto-commit"]);
+
+        run.Err.Should().Contain(expected);
+    }
+
+    [Fact]
+    public void TheProgressOfAResearchCall_IsNotWrittenToStdout()
+    {
+        var (previousOut, previousErr) = (Console.Out, Console.Error);
+        using var stdout = new StringWriter();
+        using var stderr = new StringWriter();
+        Console.SetOut(stdout);
+        Console.SetError(stderr);
+        try
+        {
+            IronHive.Cli.Infrastructure.ServiceCollectionExtensions.RenderResearchProgress(
+                new IronHive.DeepResearch.Models.Research.ResearchProgress
+                {
+                    Type = IronHive.DeepResearch.Models.Research.ProgressType.ReportGenerationStarted,
+                    CurrentIteration = 1,
+                    MaxIterations = 1,
+                    Timestamp = DateTimeOffset.UnixEpoch,
+                });
+        }
+        finally
+        {
+            Console.SetOut(previousOut);
+            Console.SetError(previousErr);
+        }
+
+        stderr.ToString().Should().Contain("Generating report");
+        stdout.ToString().Should().NotContain("Generating report");
     }
 
     private (ServiceCollection App, ISessionManager Sessions) Assemble(

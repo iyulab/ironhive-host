@@ -57,10 +57,8 @@ internal sealed class OneShotRunner(
             // Before a session is created or forked, so a start that fails leaves none behind.
             loop = await factory.CreateAsync(new AgentLoopFactoryOptions { Provider = settings.Provider, Model = settings.Model }, linked.Token);
 
-            var session = sessions is null
-                ? null
-                : await AgentRunSetup.OpenSessionAsync(found, settings, sessions, projectPath, loop, stderr.WriteLineAsync, linked.Token);
             await AgentRunSetup.EnterModeAsync(settings, modes, stderr.WriteLineAsync);
+            var session = sessions is null ? null : await OpenSessionAsync(found, settings, sessions, projectPath, loop, stderr, linked.Token);
 
             await output.StartAsync(session?.Id);
 
@@ -79,12 +77,17 @@ internal sealed class OneShotRunner(
             var report = progress.Completed ?? throw new InvalidOperationException("The turn ended without its final record.");
             await output.EndAsync(report, clock.ElapsedMilliseconds);
 
-            if (commits)
+            var exitCode = RunOutcome.ExitCodeFor(report.StopReason ?? TurnStopReason.Completed);
+            if (commits && exitCode == 0)
             {
                 await CommitAsync(settings, prompt, stderr);
             }
+            else if (commits)
+            {
+                await stderr.WriteLineAsync("Auto-commit skipped: the run stopped before it was complete");
+            }
 
-            return RunOutcome.ExitCodeFor(report.StopReason ?? TurnStopReason.Completed);
+            return exitCode;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -112,6 +115,21 @@ internal sealed class OneShotRunner(
         }
     }
 
+    // A run that names no session does not depend on one: where the session folder cannot be written it goes on unrecorded.
+    private static async Task<Session?> OpenSessionAsync(
+        Session? found, OneShotSettings settings, ISessionManager sessions, string projectPath, IAgentLoop loop, TextWriter stderr, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await AgentRunSetup.OpenSessionAsync(found, settings, sessions, projectPath, loop, stderr.WriteLineAsync, cancellationToken);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && found is null && settings.SessionId is null)
+        {
+            await stderr.WriteLineAsync($"This run is not recorded in a session: {ex.Message}");
+            return null;
+        }
+    }
+
     private async Task<bool> CanCommitAsync(TextWriter stderr)
     {
         if (workspace.SkipsWorkingFolder)
@@ -119,7 +137,13 @@ internal sealed class OneShotRunner(
             await stderr.WriteLineAsync(WorkspaceConfigPolicy.AutoCommitWarning);
         }
 
-        return GitHelper.IsGitRepository();
+        if (GitHelper.IsGitRepository())
+        {
+            return true;
+        }
+
+        await stderr.WriteLineAsync("Auto-commit skipped: the working folder is not a git repository");
+        return false;
     }
 
     // What became of the commit is a notice: stdout holds the run's record only.

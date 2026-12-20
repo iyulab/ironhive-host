@@ -163,7 +163,7 @@ run is slower (model download + load); later runs start from the cache.
 the turn in a session that `-c` / `-r` can pick up (the start record or the document names it). `--output json`/`jsonl` is meant for
 another process to read; `run --json` is `--output json`.
 
-stdout carries only the run's record - in text, the answer. Notices go to stderr: `Resuming session`, `Forked session`, `Restored N
+stdout carries only the run's record - in text, the answer (with `--show-thinking` and `--show-tokens`, those lines too). Notices go to stderr: `Resuming session`, `Forked session`, `Restored N
 messages`, `-> Calling tool`, `Stopped: <reason>`, the interrupt notice on Ctrl+C, the auto-commit result, an available update, and in text
 the error itself. Keys are always present; a value that is not known is `null`.
 
@@ -244,7 +244,7 @@ Options of `ironhive`, `ironhive -p` and `ironhive run`:
 | `--show-tokens` | Show token usage statistics |
 | `--show-thinking` | Show the model's thinking/reasoning content |
 | `-c, --continue` / `-r, --resume <ID>` | Continue the most recent session / resume a specific one |
-| `--session-id <ID>` | Continue the session with this id, or start it under this id when there is none - a host that keeps its own ids sends the same command every turn. Letters, digits, `-` and `_`; not with `-c`, `-r` or `--fork`. The same in `--server` mode |
+| `--session-id <ID>` | Continue the session with this id, or start it under this id when there is none - a host that keeps its own ids sends the same command every turn. Letters, digits, `-` and `_`; looked up across working folders, as `-r` does; not with `-c`, `-r` or `--fork`. The same in `--server` mode |
 | `--fork` | Continue in a copy of that session (with `-c` or `-r`) |
 | `--plan` | Start in planning mode (read-only exploration) |
 | `--dry-run` | Show what would be done without executing |
@@ -253,7 +253,7 @@ Options of `ironhive`, `ironhive -p` and `ironhive run`:
 | `--reasoning-effort <LEVEL>` | How much the model reasons per call - `none`, `low`, `medium`, `high`, `extra_high` (overrides `chatBehavior.reasoningEffort`) |
 | `--tool-timeout <SECONDS>` | Longest one tool call may run (overrides `chatBehavior.toolCallTimeoutSeconds`) |
 | `--timeout <SECONDS>` | One run: stop it after this many seconds |
-| `--auto-commit` / `--commit-message <MESSAGE>` | One run: commit its changes / with this message (default: generated from the prompt) |
+| `--auto-commit` / `--commit-message <MESSAGE>` | One run: commit its changes when it completes / with this message (default: generated from the prompt) |
 | `--no-workspace-config`, `--plugins-file <PATH>`, `--permissions-file <PATH>` | What the working folder may configure ([below](#the-working-folder-as-configuration)) |
 
 A prompt that is long, has quotes or line breaks, or comes from another program does not have to go through the command line: redirected

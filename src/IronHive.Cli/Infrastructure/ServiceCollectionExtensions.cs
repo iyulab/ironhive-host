@@ -411,7 +411,7 @@ public static class ServiceCollectionExtensions
         });
     }
 
-    private static void RenderResearchProgress(ResearchProgress progress)
+    internal static void RenderResearchProgress(ResearchProgress progress)
     {
         var message = progress.Type switch
         {
@@ -458,7 +458,8 @@ public static class ServiceCollectionExtensions
 
         if (message is not null)
         {
-            AnsiConsole.MarkupLine(message);
+            // stderr: stdout is the answer, the records or the protocol of the run that called the tool
+            AnsiConsole.Create(new AnsiConsoleSettings { Out = new AnsiConsoleOutput(Console.Error) }).MarkupLine(message);
         }
     }
 

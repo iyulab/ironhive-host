@@ -51,10 +51,17 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
 - **Breaking: in text, stdout is the answer and nothing else.** Notices, `-> Calling tool`, errors and the auto-commit result are on stderr.
   `run` streams the answer (`--no-stream` waits), and `-p --no-stream` prints it without the panel. `--plain` is removed: the text is always plain. Migration: drop `--plain`.
 - **Breaking: a command line that contradicts itself is refused:** an unknown `--output` format, `-c` with `-r`, `--fork` without either,
-  `--json` with another `--output`, a session, mode or output option with `--server`. `--output json|jsonl`, `--timeout`, `--auto-commit`
+  `--json` with another `--output`, a prompt or a session, mode, output, `--timeout` or `--auto-commit` option with `--server`. `--output json|jsonl`, `--timeout`, `--auto-commit`
   or an empty `-p` without a prompt fails instead of opening the interactive mode.
 
 ### Fixed
+- **`--permissions-file:<path>`, `--plugins-file:<path>` and `--no-workspace-config=true` take effect.** The parser accepts a value after
+  `:` or `=`, but these forms were ignored, so the run used the working folder's rules, plugins or configuration instead. Upgrade if a
+  host passes them that way.
+- **The progress of a `DeepResearch` call goes to stderr.** It was printed to stdout, into the records of a one-shot run and the protocol
+  of `run --server`.
+- **`--auto-commit` commits only a run that completes.** It also committed after a run that stopped at a limit, a guard or a content
+  filter; it now says on stderr that it did not, as it does outside a git repository.
 - **Breaking (by observation): `-p --output json|jsonl` writes only its documented objects to stdout.** The notices `Resuming session`,
   `Forked session`, `Restored N messages`, the interrupt notice on Ctrl+C and the update notice used to share stdout with the
   records, so a reader that parses every line failed on each resumed turn; they now go to stderr. A run that ends before its prompt

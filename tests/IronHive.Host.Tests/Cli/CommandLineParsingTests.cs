@@ -141,6 +141,19 @@ public sealed class CommandLineParsingTests : IDisposable
         OneShotWire.Requested(["run", "--server", "--json"]).Should().BeNull();
     }
 
+    [Theory]
+    [InlineData("--json")]
+    [InlineData("--prompt=hi")]
+    [InlineData("--timeout=5")]
+    [InlineData("--auto-commit")]
+    public async Task AServerRun_RefusesAnOptionThatDoesNotApply(string option)
+    {
+        var (code, _, stderr) = await RunAsync(["run", "--server", option]);
+
+        code.Should().Be(1);
+        stderr.Should().Contain("do not apply to --server");
+    }
+
     private async Task<(int Code, string Stdout, string Stderr)> RunAsync(string[] args)
     {
         Directory.SetCurrentDirectory(_folder);
