@@ -226,7 +226,8 @@ public static class ServiceCollectionExtensions
                 shell: config.ShellForTools(),
                 askUserHandler: sp.GetService<IMcpElicitationHandler>(),
                 askUserAvailable: () => sp.GetRequiredService<HitlBridge>().IsAttached,
-                workspace: workspace);
+                workspace: workspace,
+                toolCallPolicy: sp.GetService<IToolCallPolicy>());
         });
 
         // Error recovery for the loops the factory builds. TryAdd keeps an embedder's own registration.

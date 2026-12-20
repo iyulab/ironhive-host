@@ -45,6 +45,7 @@ public sealed partial class AgentLoopFactory : IHostAgentLoopFactory
     private readonly IronHive.Agent.Mcp.IMcpElicitationHandler? _askUserHandler;
     private readonly Func<bool>? _askUserAvailable;
     private readonly PermissionConfig? _permissions;
+    private readonly IronHive.Agent.Mode.IToolCallPolicy? _toolCallPolicy;
     private readonly UsageLimitsConfig? _budget;
     private readonly AgentsMdHostConfig? _agentsMd;
     private readonly ToolRetrievalHostConfig? _toolRetrieval;
@@ -55,7 +56,7 @@ public sealed partial class AgentLoopFactory : IHostAgentLoopFactory
     private int _mcpPluginsLoaded;
     private readonly WorkspaceConfigPolicy _workspace;
 
-    private const string DefaultSystemPrompt = """
+    private const string PromptIntroduction = """
         You are a helpful AI assistant with access to tools for file, system, and web operations.
 
         ## Tool Usage Guidelines
@@ -64,16 +65,22 @@ public sealed partial class AgentLoopFactory : IHostAgentLoopFactory
         - After completing a task (e.g., writing a file), immediately report the result to the user.
         - Avoid redundant operations: do not read a file you just wrote, or list a directory just to confirm.
         - If a tool fails, explain the error and ask for clarification if needed.
+        """;
 
+    private const string PromptWebSearch = """
         ## Web Search
         - Use WebSearch to find up-to-date information from the web.
         - Use ExploreSite to analyze a website's structure via robots.txt and sitemap.
+        """;
 
+    private const string PromptDeepResearch = """
         ## Deep Research
         - Use DeepResearch for complex queries requiring multi-step investigation.
         - It autonomously searches, analyzes sources, and generates a comprehensive report.
         - Choose depth: 'quick' (1-2 min), 'standard' (3-5 min), or 'comprehensive' (10-15 min).
+        """;
 
+    private const string PromptClosing = """
         ## MCP Plugins
         - Additional tools may be available via MCP plugins (e.g., desktop automation, screen capture).
         - MCP tools are prefixed with the plugin name (e.g., system-harness).
@@ -110,8 +117,10 @@ public sealed partial class AgentLoopFactory : IHostAgentLoopFactory
         ShellHostConfig? shell = null,
         IronHive.Agent.Mcp.IMcpElicitationHandler? askUserHandler = null,
         Func<bool>? askUserAvailable = null,
-        WorkspaceConfigPolicy? workspace = null)
+        WorkspaceConfigPolicy? workspace = null,
+        IronHive.Agent.Mode.IToolCallPolicy? toolCallPolicy = null)
     {
+        _toolCallPolicy = toolCallPolicy;
         _workspace = workspace ?? WorkspaceConfigPolicy.ReadWorkingFolder;
         _askUserHandler = askUserHandler;
         _askUserAvailable = askUserAvailable;
@@ -135,7 +144,7 @@ public sealed partial class AgentLoopFactory : IHostAgentLoopFactory
         _webSearchTool = webSearchTool;
         _deepResearchTool = deepResearchTool;
         _mcpPluginManager = mcpPluginManager;
-        _mcpTools = mcpPluginManager is null ? null : new McpToolSynchronizer(mcpPluginManager, logger);
+        _mcpTools = mcpPluginManager is null ? null : new McpToolSynchronizer(mcpPluginManager, logger, IsOffered);
         _logger = logger;
         _compactionConfig = compactionConfig;
         _errorRecovery = errorRecovery;
@@ -276,9 +285,18 @@ public sealed partial class AgentLoopFactory : IHostAgentLoopFactory
             tools.Add(IronHive.Agent.Tools.AskUserTool.Create(_askUserHandler, _askUserAvailable));
         }
 
+        // A tool the rules let no call of pass is not offered: the model would pay for its schema and spend a step on the refusal.
+        // Plugins that connect from here on are filtered by the synchronizer.
+        var refused = tools.Where(tool => !IsOffered(tool)).ToList();
+        if (refused.Count > 0)
+        {
+            tools.Replace(refused, []);
+            ReportToolsNotOffered(refused);
+        }
+
         var agentOptions = new IronHive.Agent.Loop.AgentOptions
         {
-            SystemPrompt = options.SystemPrompt ?? DefaultSystemPrompt,
+            SystemPrompt = options.SystemPrompt ?? SystemPromptFor(tools),
             // Unset sends no temperature at all: the model's own default applies (some models accept nothing else).
             Temperature = options.Temperature ?? _chatBehavior.Temperature,
             // Read when the loop is created, so `run --max-output-tokens` (which sets it first) applies.
@@ -303,6 +321,30 @@ public sealed partial class AgentLoopFactory : IHostAgentLoopFactory
             Pipeline = chatClient.GetService<IronHive.Agent.Invocation.ToolInvocationPipeline>(),
             ModelId = modelId,
         };
+    }
+
+    private void ReportToolsNotOffered(List<AITool> refused)
+    {
+        if (_logger is { } logger && logger.IsEnabled(LogLevel.Information))
+        {
+            var names = string.Join(", ", refused.Select(tool => tool.Name));
+            LogToolsNotOffered(logger, refused.Count, names);
+        }
+    }
+
+    private bool IsOffered(AITool tool) => _toolCallPolicy?.RefusesEveryCall(tool.Name) != true;
+
+    // A section that tells the model to use a tool is left out when the tool is not there.
+    private static string SystemPromptFor(IEnumerable<AITool> tools)
+    {
+        var names = tools.Select(tool => tool.Name).ToHashSet(StringComparer.Ordinal);
+        return string.Join("\n\n", new[]
+        {
+            PromptIntroduction,
+            names.Contains(nameof(WebSearchTool.WebSearch)) ? PromptWebSearch : null,
+            names.Contains(nameof(DeepResearchTool.DeepResearch)) ? PromptDeepResearch : null,
+            PromptClosing,
+        }.Where(section => section is not null));
     }
 
     /// <summary>
@@ -527,6 +569,10 @@ public sealed partial class AgentLoopFactory : IHostAgentLoopFactory
     private static partial void LogSkillNote(ILogger? logger, string path, string problem);
     [LoggerMessage(Level = LogLevel.Warning, Message = "Delegation is not set up: delegation.agentsDirectory is relative, and this run does not read the working folder as configuration (--no-workspace-config); give an absolute path")]
     private static partial void LogDelegationRefused(ILogger? logger);
+
+    // Tool names: the engine's own, or those of the servers the operator configured.
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Count} tool(s) are not offered to the model, because the permission rules refuse every call of them: {Tools}")]
+    private static partial void LogToolsNotOffered(ILogger? logger, int count, string tools);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Failed to load MCP plugins from configuration")]
     private static partial void LogMcpPluginLoadFailed(ILogger? logger, Exception ex);

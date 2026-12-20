@@ -479,7 +479,9 @@ for every command; the option wins) names a permission file - `.json`, `.yaml` o
 that the host itself supplies. It is read with or without `--no-workspace-config`, and when it is given it is the run's **only** source of
 permission rules: the folder's `.ironhive/permissions.*` and the `permissions` section of `config.yaml` (global or project) are not used
 beside it. A headless run cannot ask, so this file is where a runner or CI says which tools the run may use (for example
-`default_action: deny` with the MCP tools it needs allowed). The rules judge paths against the working folder, not the file's own folder.
+`default_action: deny` with the MCP tools it needs allowed). A tool the rules refuse whatever its arguments is also left out of what the
+model is offered, so such a run lists only the tools it can use; one allowed (or asked-about) path or command keeps a file tool or the
+shell on the list. `IRONHIVE_LOG_LEVEL=Information` names the tools left out. The rules judge paths against the working folder, not the file's own folder.
 A relative path, a blank option value, a file that does not exist and a file that is not a permission configuration fail the start (a blank variable counts as not set). A host that passes text it did not write as the prompt gives it as one token, `--prompt=<text>`: the value is then the prompt whatever it begins with. Under
 `--no-workspace-config` a rule in it that allows a `git` command still asks, as any other allow rule for `git` does.
 

@@ -19,6 +19,14 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
   answer with characters outside it reached a file or a pipe as `?`, and a `run --server` client's raw UTF-8 text was read as other
   characters. **Breaking (by observation):** a Windows caller that decodes the output with a legacy code page now has to read UTF-8 (in
   PowerShell, `[Console]::OutputEncoding = [Text.Encoding]::UTF8`). Output to a terminal is unchanged.
+- **A tool the permission rules refuse whatever its arguments is not offered to the model.** With `default_action: deny` and only MCP
+  tools allowed, a request lists the MCP tools alone; the built-in ones used to be listed and refused call by call. A file tool or the
+  shell stays while one path or command may be allowed or asked about, and MCP tools and delegates denied by name are left out too.
+  **Breaking (by observation):** a `run --server` turn whose `tools` names such a tool is an error («not registered») where the turn ran
+  and the call was refused. The default system prompt leaves out the web search and deep research sections when those tools are not there.
+
+### Dependencies
+- Re-pinned sibling package(s) `IronHive.Agent` 0.98.0 -> 0.99.0, `IronHive.Agent.Ironbees` 0.98.0 -> 0.99.0, `IronHive.DeepResearch` 0.98.0 -> 0.99.0.
 
 ### Changed
 - **Breaking (by observation): an option no command declares is refused with exit code 1.** It used to be dropped and the command ran

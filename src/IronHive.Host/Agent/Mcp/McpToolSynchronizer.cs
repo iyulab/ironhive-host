@@ -19,6 +19,7 @@ public sealed partial class McpToolSynchronizer
 {
     private readonly IMcpPluginManager _manager;
     private readonly ILogger? _logger;
+    private readonly Func<AITool, bool>? _isOffered;
     private readonly object _gate = new();
     private readonly List<WeakReference<LiveToolList>> _lists = [];
     private readonly ConditionalWeakTable<LiveToolList, Dictionary<string, AITool[]>> _owned = new();
@@ -26,8 +27,10 @@ public sealed partial class McpToolSynchronizer
 
     /// <param name="manager">The plugin manager whose connect and disconnect events are followed.</param>
     /// <param name="logger">Optional logger.</param>
-    public McpToolSynchronizer(IMcpPluginManager manager, ILogger? logger = null)
+    /// <param name="isOffered">Which of a connecting plugin's tools the loops may have; null adds every one.</param>
+    public McpToolSynchronizer(IMcpPluginManager manager, ILogger? logger = null, Func<AITool, bool>? isOffered = null)
     {
+        _isOffered = isOffered;
         _manager = manager ?? throw new ArgumentNullException(nameof(manager));
         _logger = logger;
         _manager.PluginConnected += (_, e) => Queue(() => RefreshAsync(e.PluginName));
@@ -84,6 +87,10 @@ public sealed partial class McpToolSynchronizer
         try
         {
             tools = await _manager.GetToolsAsync(plugin);
+            if (_isOffered is not null)
+            {
+                tools = [.. tools.Where(_isOffered)];
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

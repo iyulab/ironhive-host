@@ -71,6 +71,20 @@ public class McpToolSynchronizerTests
     }
 
     [Fact]
+    public async Task APluginThatConnectsLate_BringsOnlyTheToolsThatAreOffered()
+    {
+        var sut = new McpToolSynchronizer(_manager, isOffered: tool => tool.Name != "p.refused");
+        var list = new LiveToolList();
+        sut.Track(list, NothingSeeded);
+        _manager.GetToolsAsync("p", Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<AITool>>([Tool("p.t"), Tool("p.refused")]));
+
+        Connects("p");
+        await sut.Idle();
+
+        list.Select(t => t.Name).Should().Equal("p.t");
+    }
+
+    [Fact]
     public async Task EveryTrackedList_GetsTheChange()
     {
         var sut = new McpToolSynchronizer(_manager);
