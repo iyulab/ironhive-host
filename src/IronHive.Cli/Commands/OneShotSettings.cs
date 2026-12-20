@@ -57,6 +57,10 @@ public abstract class OneShotSettings : CommandSettings
     [Description("Resume a specific session by ID")]
     public string? ResumeSessionId { get; init; }
 
+    [CommandOption("--session-id <SESSION_ID>")]
+    [Description("Continue the session with this ID, or start it under this ID when there is none (letters, digits, '-', '_')")]
+    public string? SessionId { get; init; }
+
     [CommandOption("--fork")]
     [Description("Fork the resumed session (create a new branch from the session)")]
     public bool Fork { get; init; }
@@ -145,6 +149,11 @@ public abstract class OneShotSettings : CommandSettings
         if (OutputFormat is not null && OneShotWire.Parse(OutputFormat) is null)
         {
             return ValidationResult.Error($"--output must be text, json or jsonl, not '{OutputFormat}'.");
+        }
+
+        if (SessionId is not null && (Continue || ResumeSessionId is not null || Fork))
+        {
+            return ValidationResult.Error("--session-id names the session by itself; drop --continue, --resume and --fork.");
         }
 
         if (Continue && ResumeSessionId is not null)

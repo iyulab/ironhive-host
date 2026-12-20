@@ -240,6 +240,7 @@ Options of `ironhive`, `ironhive -p` and `ironhive run`:
 | `--show-tokens` | Show token usage statistics |
 | `--show-thinking` | Show the model's thinking/reasoning content |
 | `-c, --continue` / `-r, --resume <ID>` | Continue the most recent session / resume a specific one |
+| `--session-id <ID>` | Continue the session with this id, or start it under this id when there is none - a host that keeps its own ids sends the same command every turn. Letters, digits, `-` and `_`; not with `-c`, `-r` or `--fork`. The same in `--server` mode |
 | `--fork` | Continue in a copy of that session (with `-c` or `-r`) |
 | `--plan` | Start in planning mode (read-only exploration) |
 | `--dry-run` | Show what would be done without executing |
@@ -258,7 +259,6 @@ mode. `ironhive` alone takes `--update` (check for updates afterwards); `run` al
 |------|---------|
 | `--json` | The same as `--output json` |
 | `--server` | Server mode (JSON Lines on stdin/stdout - see [AgentServerRunner](#agentserverrunner--agenthttprunner)) |
-| `--session-id <ID>` | Session ID for server mode |
 
 For an unattended caller (a script, a scheduler, a benchmark harness) a one-shot run says how the turn ended without anyone
 reading the answer:

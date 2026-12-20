@@ -7,6 +7,11 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
 
 ## [Unreleased]
 
+### Added
+- **`--session-id <ID>` works for a one-shot run (`-p`, `run`) and the interactive mode: it continues the session with that id, history
+  included, or starts one under it.** A host that keeps its own ids sends the same command every turn. Until now only `run --server` read
+  it, and a one-shot `run` ignored it.
+
 ### Changed
 - **Breaking (by observation): an option no command declares is refused with exit code 1.** It used to be dropped and the command ran
   without it, so a misspelt `--permissions-file` ran on the working folder's rules. Text output prints the parser's message on stderr; under

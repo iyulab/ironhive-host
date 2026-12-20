@@ -6,6 +6,7 @@ using IronHive.Cli.Commands;
 using IronHive.Cli.Infrastructure;
 using IronHive.Host.Session;
 using IronHive.Host.Tests.Config;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Spectre.Console.Cli;
@@ -22,6 +23,7 @@ public sealed class MachineOutputStdoutTests : IDisposable
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private readonly string _folder = Directory.CreateTempSubdirectory("ironhive-jsonl-").FullName;
+    private readonly List<IReadOnlyList<ChatMessage>> _histories = [];
     private readonly string _previous = Directory.GetCurrentDirectory();
     private readonly ScopedEnv _env = new(("IRONHIVE_UPDATE_CHECK", "false"));
 
@@ -143,6 +145,60 @@ public sealed class MachineOutputStdoutTests : IDisposable
         run.Err.Should().Contain("-> Calling tool: read_file").And.Contain("Stopped: step_limit");
     }
 
+    // A host that picks its own ids sends the same command every turn: the first opens the session, the next continue it with
+    // the conversation so far.
+    [Theory]
+    [MemberData(nameof(BothForms))]
+    public async Task ASessionId_OpensTheSession_ThenContinuesIt(string[] form)
+    {
+        var (app, sessions) = Assemble();
+        string[] args = [.. form, "--session-id", "chat-42", "-o", "jsonl"];
+
+        var first = await RunAsync(app, args);
+        var second = await RunAsync(app, args);
+
+        foreach (var run in new[] { first, second })
+        {
+            run.Exit.Should().Be(0);
+            JsonElement.Parse(run.Out.Split('\n')[0]).GetProperty("session_id").GetString().Should().Be("chat-42");
+        }
+
+        first.Err.Should().NotContain("Restored");
+        second.Err.Should().Contain("Restored 2 messages");
+        _histories.Should().ContainSingle().Which.Should().Contain(m => m.Text == "hi", "the model gets the earlier turn");
+        var session = await sessions.LoadSessionAsync("chat-42", Ct);
+        (await sessions.RestoreContextAsync(session!, Ct)).Should().HaveCount(4);
+    }
+
+    [Theory]
+    [InlineData("../escape")]
+    [InlineData("")]
+    public async Task AnInvalidSessionId_IsTheErrorRecord_AndWritesNothing(string id)
+    {
+        var (app, _) = Assemble();
+
+        var run = await RunAsync(app, ["-p", "hi", "--session-id=" + id, "-o", "jsonl"]);
+
+        run.Exit.Should().Be(1);
+        JsonElement.Parse(run.Out).GetProperty("type").GetString().Should().Be("error");
+        Directory.Exists(Path.Combine(_folder, "sessions")).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("-c")]
+    [InlineData("-r", "other")]
+    [InlineData("--fork")]
+    public async Task ASessionIdBesideAnotherSessionOption_IsRefused(params string[] other)
+    {
+        var (app, _) = Assemble();
+
+        var run = await RunAsync(app, ["-p", "hi", "--session-id", "chat-42", .. other]);
+
+        run.Exit.Should().Be(1);
+        run.Err.Should().Contain("--session-id names the session by itself");
+        Directory.Exists(Path.Combine(_folder, "sessions")).Should().BeFalse();
+    }
+
     // A failure mid-turn ends the stream with the error record, not with a done.
     [Fact]
     public async Task UnderJsonl_AFailedTurn_EndsWithTheErrorRecord()
@@ -173,7 +229,7 @@ public sealed class MachineOutputStdoutTests : IDisposable
         (run.Out + run.Err).Should().Contain("A prompt is required.");
     }
 
-    private (CommandApp<DefaultCommand> App, ISessionManager Sessions) Assemble(
+    private (ServiceCollection App, ISessionManager Sessions) Assemble(
         TurnStopReason stop = TurnStopReason.Completed, Exception? fail = null)
     {
         Directory.SetCurrentDirectory(_folder);
@@ -185,6 +241,7 @@ public sealed class MachineOutputStdoutTests : IDisposable
                 var loop = Substitute.For<IAgentLoop>();
                 loop.RunStreamingAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
                     .Returns(c => Answer(stop, fail, c.ArgAt<CancellationToken>(1)));
+                loop.InitializeHistoryAsync(Arg.Do<IReadOnlyList<ChatMessage>>(_histories.Add), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
                 return Task.FromResult(loop);
             });
 
@@ -193,9 +250,7 @@ public sealed class MachineOutputStdoutTests : IDisposable
         services.AddSingleton(factory);
         services.AddSingleton<ISessionManager>(sessions);
         services.AddSingleton<IHostAgentLoopFactory>(new HostFactory(factory));
-        var app = new CommandApp<DefaultCommand>(new TypeRegistrar(services));
-        app.Configure(c => c.AddCommand<RunCommand>("run"));
-        return (app, sessions);
+        return (services, sessions);
     }
 
     private sealed class HostFactory(IAgentLoopFactory inner) : IHostAgentLoopFactory
@@ -243,8 +298,10 @@ public sealed class MachineOutputStdoutTests : IDisposable
         };
     }
 
-    private static async Task<(int Exit, string Out, string Err)> RunAsync(CommandApp<DefaultCommand> app, string[] args)
+    private static async Task<(int Exit, string Out, string Err)> RunAsync(ServiceCollection services, string[] args)
     {
+        var app = new CommandApp<DefaultCommand>(new TypeRegistrar(services));
+        app.Configure(config => CliApp.Configure(config, "0.0.0-test", args));
         var stdout = Console.Out;
         var stderr = Console.Error;
         using var o = new StringWriter();

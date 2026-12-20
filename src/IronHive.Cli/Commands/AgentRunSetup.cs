@@ -44,6 +44,11 @@ internal static class AgentRunSetup
             return latest;
         }
 
+        if (settings.SessionId is { } named)
+        {
+            return await sessions.LoadSessionAsync(named, cancellationToken: cancellationToken);
+        }
+
         return string.IsNullOrEmpty(settings.ResumeSessionId)
             ? null
             : await sessions.LoadSessionAsync(settings.ResumeSessionId, cancellationToken: cancellationToken)
@@ -59,7 +64,10 @@ internal static class AgentRunSetup
     {
         if (found is null)
         {
-            return await sessions.CreateSessionAsync(projectPath, settings.Model ?? "default", cancellationToken: cancellationToken);
+            var model = settings.Model ?? "default";
+            return settings.SessionId is { } named
+                ? await sessions.OpenSessionAsync(named, projectPath, model, cancellationToken)
+                : await sessions.CreateSessionAsync(projectPath, model, cancellationToken: cancellationToken);
         }
 
         var session = found;
@@ -77,7 +85,7 @@ internal static class AgentRunSetup
             await sessions.RestoreContextAsync(session, cancellationToken: cancellationToken), skipCallIds: []);
         if (history.Count > 0)
         {
-            loop.InitializeHistory(history);
+            await loop.InitializeHistoryAsync(history, cancellationToken);
             await notice($"Restored {history.Count} messages from session history.");
         }
 

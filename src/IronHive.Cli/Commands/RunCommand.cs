@@ -67,10 +67,6 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
         [Description("Run in server mode (JSON Lines stdin/stdout)")]
         public bool Server { get; init; }
 
-        [CommandOption("--session-id <SESSION_ID>")]
-        [Description("Session ID for server mode")]
-        public string? SessionId { get; init; }
-
         public string? GetPrompt() => PromptArg ?? Prompt;
 
         internal OneShotFormat Format => Json ? OneShotFormat.Json : RequestedFormat;
