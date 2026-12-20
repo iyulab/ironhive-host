@@ -26,6 +26,7 @@ public sealed class MachineOutputStdoutTests : IDisposable
     private readonly string _folder = Directory.CreateTempSubdirectory("ironhive-jsonl-").FullName;
     private readonly List<IReadOnlyList<ChatMessage>> _histories = [];
     private readonly List<string> _prompts = [];
+    private readonly List<ChatOptions?> _options = [];
     // Standard input is a terminal unless a test redirects it.
     private PromptInput _input = new(isRedirected: false, () => throw new InvalidOperationException("standard input was read"));
     private readonly string _previous = Directory.GetCurrentDirectory();
@@ -328,6 +329,52 @@ public sealed class MachineOutputStdoutTests : IDisposable
     }
 
     // A failure mid-turn ends the stream with the error record, not with a done.
+    [Theory]
+    [InlineData("-p", "hi", "--instructions", "Commit, do not push.")]
+    [InlineData("run", "hi", "--instructions", "- Commit, do not push.")]
+    public async Task Instructions_ReachTheTurnAsOptions_AndNotThePromptOrTheSession(params string[] args)
+    {
+        var (app, sessions) = Assemble();
+
+        var run = await RunAsync(app, [.. args, "-o", "jsonl", "--session-id", "named"]);
+
+        run.Exit.Should().Be(0);
+        _prompts.Should().Equal("hi");
+        _options.Should().ContainSingle().Which!.Instructions.Should().Be(args[^1]);
+        var session = await sessions.LoadSessionAsync("named", Ct);
+        var kept = await sessions.RestoreContextAsync(session!, Ct);
+        kept.Should().NotBeEmpty().And.NotContain(m => m.Text.Contains("do not push", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AnInstructionsFile_IsReadAsUtf8_AndARunWithoutOneHasNoOptions()
+    {
+        var path = Path.Combine(_folder, "standing.md");
+        await File.WriteAllTextAsync(path, "한국어로 답한다.\n", Ct);
+        var (app, _) = Assemble();
+
+        await RunAsync(app, ["-p", "hi", "--instructions-file", path]);
+        await RunAsync(app, ["-p", "hi"]);
+
+        _options.Select(o => o?.Instructions).Should().Equal("한국어로 답한다.", null);
+    }
+
+    [Theory]
+    [InlineData("-p", "hi", "--instructions", "a", "--instructions-file", "b.md")]
+    [InlineData("-p", "hi", "--instructions-file", "missing.md")]
+    [InlineData("-p", "hi", "--instructions", " ")]
+    [InlineData("--instructions", "a")]
+    [InlineData("run", "--server", "--instructions", "a")]
+    public async Task InstructionsThatCannotApply_AreRefused(params string[] args)
+    {
+        var (app, _) = Assemble();
+
+        var run = await RunAsync(app, args);
+
+        run.Exit.Should().Be(1);
+        _prompts.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task UnderJsonl_AFailedTurn_EndsWithTheErrorRecord()
     {
@@ -430,8 +477,8 @@ public sealed class MachineOutputStdoutTests : IDisposable
             .Returns(_ =>
             {
                 var loop = Substitute.For<IAgentLoop>();
-                loop.RunStreamingAsync(Arg.Do<string>(_prompts.Add), Arg.Any<CancellationToken>())
-                    .Returns(c => Answer(stop, fail, c.ArgAt<CancellationToken>(1)));
+                loop.RunStreamingAsync(Arg.Do<string>(_prompts.Add), Arg.Do<ChatOptions?>(_options.Add), Arg.Any<CancellationToken>())
+                    .Returns(c => Answer(stop, fail, c.ArgAt<CancellationToken>(2)));
                 loop.InitializeHistoryAsync(Arg.Do<IReadOnlyList<ChatMessage>>(_histories.Add), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
                 return Task.FromResult(loop);
             });

@@ -39,25 +39,43 @@ public sealed class PromptInput(bool isRedirected, Func<Stream> openStandardInpu
         }
 
         var name = fromInput ? "standard input" : $"'{settings.PromptFile}'";
-        string text;
-        try
-        {
-            // A read of standard input cannot be cancelled, so the wait for it is.
-            text = await Task.Run(() => Read(fromInput ? openStandardInput() : File.OpenRead(settings.PromptFile!)), cancellationToken)
-                .WaitAsync(cancellationToken);
-        }
-        catch (DecoderFallbackException)
-        {
-            throw new InvalidOperationException($"The prompt in {name} is not UTF-8 text.");
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            throw new InvalidOperationException($"The prompt in {name} could not be read: {ex.Message}", ex);
-        }
+        var text = await ReadTextAsync(
+            fromInput ? openStandardInput : () => File.OpenRead(settings.PromptFile!), $"The prompt in {name}", cancellationToken);
 
         return string.IsNullOrWhiteSpace(text)
             ? throw new InvalidOperationException($"A prompt is required: {name} is empty.")
             : text;
+    }
+
+    /// <summary>The run's own system instructions: <c>--instructions</c>, or the text of <c>--instructions-file</c>.</summary>
+    internal static async Task<string?> ReadInstructionsAsync(OneShotSettings settings, CancellationToken cancellationToken)
+    {
+        if (settings.InstructionsFile is not { } path)
+        {
+            return settings.Instructions;
+        }
+
+        var text = await ReadTextAsync(() => File.OpenRead(path), $"The instructions in '{path}'", cancellationToken);
+        return string.IsNullOrWhiteSpace(text)
+            ? throw new InvalidOperationException($"The instructions file '{path}' is empty.")
+            : text;
+    }
+
+    private static async Task<string> ReadTextAsync(Func<Stream> open, string subject, CancellationToken cancellationToken)
+    {
+        try
+        {
+            // A read of standard input cannot be cancelled, so the wait for it is.
+            return await Task.Run(() => Read(open()), cancellationToken).WaitAsync(cancellationToken);
+        }
+        catch (DecoderFallbackException)
+        {
+            throw new InvalidOperationException($"{subject} is not UTF-8 text.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidOperationException($"{subject} could not be read: {ex.Message}", ex);
+        }
     }
 
     // UTF-8 whatever the console's code page is; a byte order mark (also UTF-16's, which a Windows shell may write) is honoured

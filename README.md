@@ -237,6 +237,7 @@ Options of `ironhive`, `ironhive -p` and `ironhive run`:
 |------|---------|
 | `-p, --prompt <PROMPT>` | Run this prompt once and exit (`run` also takes it as its argument) |
 | `--prompt-file <PATH>` | Read the prompt from a file, or from standard input with `-` |
+| `--instructions <TEXT>` / `--instructions-file <PATH>` | One run: system instructions from the caller, beside the agent's own and apart from the prompt. The session does not keep them, so send them with every turn |
 | `-m, --model <MODEL>` | Model to use |
 | `--provider <PROVIDER>` | Provider to use |
 | `-o, --output <FORMAT>` | `text` (default), `json`, `jsonl` |

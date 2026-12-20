@@ -19,6 +19,14 @@ public abstract class OneShotSettings : CommandSettings
     [Description("Read the prompt from this UTF-8 file, or from standard input with '-'. Redirected standard input is read without it when no prompt is given")]
     public string? PromptFile { get; init; }
 
+    [CommandOption("--instructions <TEXT>")]
+    [Description("System instructions for this run, beside the agent's own and apart from the prompt; the session does not keep them")]
+    public string? Instructions { get; init; }
+
+    [CommandOption("--instructions-file <PATH>")]
+    [Description("Read --instructions from this UTF-8 file")]
+    public string? InstructionsFile { get; init; }
+
     [CommandOption("-m|--model <MODEL>")]
     [Description("Model to use (e.g., gpt-4o-mini, llama3.2)")]
     public string? Model { get; init; }
@@ -124,7 +132,8 @@ public abstract class OneShotSettings : CommandSettings
     /// redirected standard input), or an option that only such a run has - which then fails for its missing prompt instead of
     /// opening the interactive mode a script cannot answer.
     /// </summary>
-    internal bool IsOneShot(PromptInput input) => input.IsRedirected || GivenPrompt is not null || PromptFile is not null || RequestedFormat != OneShotFormat.Text || TimeoutSeconds is not null || AutoCommit;
+    internal bool IsOneShot(PromptInput input) => input.IsRedirected || GivenPrompt is not null || PromptFile is not null || RequestedFormat != OneShotFormat.Text || TimeoutSeconds is not null || AutoCommit
+        || Instructions is not null || InstructionsFile is not null;
 
     public override ValidationResult Validate()
     {
@@ -157,6 +166,16 @@ public abstract class OneShotSettings : CommandSettings
         if (PromptFile is not null && GivenPrompt is not null)
         {
             return ValidationResult.Error("A prompt and --prompt-file are both given; use one.");
+        }
+
+        if (Instructions is not null && InstructionsFile is not null)
+        {
+            return ValidationResult.Error("--instructions and --instructions-file are both given; use one.");
+        }
+
+        if (Instructions is not null && string.IsNullOrWhiteSpace(Instructions))
+        {
+            return ValidationResult.Error("--instructions is empty.");
         }
 
         if (OutputFormat is not null && OneShotWire.Parse(OutputFormat) is null)

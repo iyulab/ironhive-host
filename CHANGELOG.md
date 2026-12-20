@@ -15,6 +15,8 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
   UTF-8 whatever the console's code page is, without the command line's length limit or quoting. **Breaking (by observation):** `ironhive`
   with redirected stdin and no prompt now runs the input as one prompt instead of opening the interactive mode on it, and a prompt given
   twice (`run "a" -p "b"`) is refused.
+- **A one-shot run takes the caller's own system instructions: `--instructions <TEXT>` or `--instructions-file <PATH>`.** They reach the
+  model as system text beside the agent's own, as `run --server`'s per-turn `instructions` do, and are not stored in the session.
 - **Redirected standard input, output and error are UTF-8 on every machine.** They followed the console's code page on Windows: an
   answer with characters outside it reached a file or a pipe as `?`, and a `run --server` client's raw UTF-8 text was read as other
   characters. **Breaking (by observation):** a Windows caller that decodes the output with a legacy code page now has to read UTF-8 (in

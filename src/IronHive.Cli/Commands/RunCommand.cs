@@ -87,10 +87,11 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
             }
 
             if (Server && (GivenPrompt is not null || PromptFile is not null || OutputFormat is not null || Json || Continue
-                || ResumeSessionId is not null || Fork || PlanMode || DryRun || AutoCommit || TimeoutSeconds is not null))
+                || ResumeSessionId is not null || Fork || PlanMode || DryRun || AutoCommit || TimeoutSeconds is not null
+                || Instructions is not null || InstructionsFile is not null))
             {
                 return ValidationResult.Error(
-                    "A prompt, --output, --json, --continue, --resume, --fork, --plan, --dry-run, --auto-commit and --timeout do not apply to --server.");
+                    "A prompt, --output, --json, --continue, --resume, --fork, --plan, --dry-run, --auto-commit, --timeout and --instructions do not apply to --server.");
             }
 
             return base.Validate();

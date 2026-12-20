@@ -5,6 +5,7 @@ using IronHive.Cli.Infrastructure;
 using IronHive.Host.Config;
 using IronHive.Host.Session;
 using IronHive.Host.Utils;
+using Microsoft.Extensions.AI;
 
 namespace IronHive.Cli.Commands;
 
@@ -41,6 +42,8 @@ internal sealed class OneShotRunner(
                 throw new InvalidOperationException("A prompt is required.");
             }
 
+            var instructions = await PromptInput.ReadInstructionsAsync(settings, linked.Token);
+
             if (ServerStartFailure.UnconfiguredProviderMessage(settings.Provider, config) is { } unconfigured)
             {
                 throw new InvalidOperationException(unconfigured);
@@ -62,7 +65,9 @@ internal sealed class OneShotRunner(
 
             await output.StartAsync(session?.Id);
 
-            var turn = loop.RunStreamingAsync(prompt, linked.Token);
+            // Per-turn options reach the model as system text and never enter the history, as in server mode.
+            var options = instructions is null ? null : new ChatOptions { Instructions = instructions };
+            var turn = loop.RunStreamingAsync(prompt, options, linked.Token);
             if (session is not null)
             {
                 turn = new SessionTurnRecorder(sessions!, session).RecordAsync(prompt, turn, linked.Token);

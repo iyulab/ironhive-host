@@ -8,7 +8,7 @@ namespace IronHive.Cli.Infrastructure;
 internal static class PromptArguments
 {
     /// <summary>
-    /// Rewrites <c>-p &lt;text&gt;</c> / <c>--prompt &lt;text&gt;</c> to <c>--prompt=&lt;text&gt;</c> when the text starts with a dash
+    /// Rewrites <c>-p &lt;text&gt;</c> / <c>--prompt &lt;text&gt;</c> to <c>--prompt=&lt;text&gt;</c> (and <c>--instructions</c> likewise) when the text starts with a dash
     /// and contains whitespace — so it is prose, not an option name — which the parser reads whole as the option's value.
     /// Everything else is passed through untouched (a value without a leading dash, an option after a forgotten value,
     /// an <c>--prompt=...</c> already in that form).
@@ -20,9 +20,9 @@ internal static class PromptArguments
         var result = new List<string>(args.Length);
         for (var i = 0; i < args.Length; i++)
         {
-            if (args[i] is "-p" or "--prompt" && i + 1 < args.Length && IsProse(args[i + 1]))
+            if (args[i] is "-p" or "--prompt" or "--instructions" && i + 1 < args.Length && IsProse(args[i + 1]))
             {
-                result.Add("--prompt=" + args[i + 1]);
+                result.Add((args[i] == "--instructions" ? "--instructions=" : "--prompt=") + args[i + 1]);
                 i++;
                 continue;
             }

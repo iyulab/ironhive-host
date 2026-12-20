@@ -8,6 +8,7 @@ using IronHive.Agent.Mode;
 using IronHive.Cli.Commands;
 using IronHive.Cli.Infrastructure;
 using IronHive.Host.Config;
+using Microsoft.Extensions.AI;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 
@@ -32,7 +33,7 @@ public sealed class RunCommandOutcomeTests
 
     /// <summary>The loop streams <paramref name="chunks"/> for the prompt <c>task</c>, honouring the run's token between chunks.</summary>
     private static void Streams(IAgentLoop loop, params AgentResponseChunk[] chunks) =>
-        loop.RunStreamingAsync("task", Arg.Any<CancellationToken>()).Returns(call => Replay(chunks, call.ArgAt<CancellationToken>(1)));
+        loop.RunStreamingAsync("task", Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>()).Returns(call => Replay(chunks, call.ArgAt<CancellationToken>(2)));
 
     private static async IAsyncEnumerable<AgentResponseChunk> Replay(
         IEnumerable<AgentResponseChunk> chunks, [EnumeratorCancellation] CancellationToken cancellationToken)
@@ -47,7 +48,7 @@ public sealed class RunCommandOutcomeTests
 
     /// <summary>A loop that streams <paramref name="before"/>, then stalls until the run's token is cancelled.</summary>
     private static void StallsAfter(IAgentLoop loop, params AgentResponseChunk[] before) =>
-        loop.RunStreamingAsync("task", Arg.Any<CancellationToken>()).Returns(call => Stall(before, call.ArgAt<CancellationToken>(1)));
+        loop.RunStreamingAsync("task", Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>()).Returns(call => Stall(before, call.ArgAt<CancellationToken>(2)));
 
     private static async IAsyncEnumerable<AgentResponseChunk> Stall(
         IEnumerable<AgentResponseChunk> before, [EnumeratorCancellation] CancellationToken cancellationToken)
@@ -155,10 +156,10 @@ public sealed class RunCommandOutcomeTests
     {
         var (command, loop, _) = Command();
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-        loop.RunStreamingAsync("task", Arg.Any<CancellationToken>()).Returns(call =>
+        loop.RunStreamingAsync("task", Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
             caller.Cancel();
-            return Replay([Final(TurnStopReason.Completed)], call.ArgAt<CancellationToken>(1));
+            return Replay([Final(TurnStopReason.Completed)], call.ArgAt<CancellationToken>(2));
         });
 
         using var stdout = new StringWriter();
@@ -218,7 +219,7 @@ public sealed class RunCommandOutcomeTests
     {
         var (command, loop, _) = Command();
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-        loop.RunStreamingAsync("task", Arg.Any<CancellationToken>()).Returns(call => CancelAfterOneCall(caller, call.ArgAt<CancellationToken>(1)));
+        loop.RunStreamingAsync("task", Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>()).Returns(call => CancelAfterOneCall(caller, call.ArgAt<CancellationToken>(2)));
 
         using var stdout = new StringWriter();
         var code = await command.RunOnceAsync(new RunCommand.Settings { Prompt = "task", Json = true }, stdout, caller.Token);
@@ -291,7 +292,7 @@ public sealed class RunCommandOutcomeTests
         // A benchmark harness counts a provider failure as the environment's, not the agent's — it needs the class, and the
         // message alone ("The SSL connection could not be established") is prose.
         var (command, loop, _) = Command();
-        loop.RunStreamingAsync("task", Arg.Any<CancellationToken>()).Returns(_ => Throws(error));
+        loop.RunStreamingAsync("task", Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>()).Returns(_ => Throws(error));
 
         var (code, json) = await RunJsonAsync(command, new RunCommand.Settings { Prompt = "task", Json = true });
 
@@ -324,10 +325,10 @@ public sealed class RunCommandOutcomeTests
     {
         var (command, loop, config) = Command();
         int? capWhenCreated = null;
-        loop.RunStreamingAsync("task", Arg.Any<CancellationToken>()).Returns(call =>
+        loop.RunStreamingAsync("task", Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
             capWhenCreated = config.ChatBehavior.MaximumIterationsPerRequest;
-            return Replay([Final(TurnStopReason.Completed)], call.ArgAt<CancellationToken>(1));
+            return Replay([Final(TurnStopReason.Completed)], call.ArgAt<CancellationToken>(2));
         });
 
         await RunJsonAsync(command, new RunCommand.Settings { Prompt = "task", Json = true, MaxIterations = 40 });
@@ -341,10 +342,10 @@ public sealed class RunCommandOutcomeTests
     {
         var (command, loop, config) = Command();
         int? limitWhenRun = null;
-        loop.RunStreamingAsync("task", Arg.Any<CancellationToken>()).Returns(call =>
+        loop.RunStreamingAsync("task", Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
             limitWhenRun = config.ChatBehavior.ToolCallTimeoutSeconds;
-            return Replay([Final(TurnStopReason.Completed)], call.ArgAt<CancellationToken>(1));
+            return Replay([Final(TurnStopReason.Completed)], call.ArgAt<CancellationToken>(2));
         });
 
         await RunJsonAsync(command, new RunCommand.Settings { Prompt = "task", Json = true, ToolTimeoutSeconds = 45 });
@@ -364,10 +365,10 @@ public sealed class RunCommandOutcomeTests
     {
         var (command, loop, config) = Command();
         int? capWhenRun = null;
-        loop.RunStreamingAsync("task", Arg.Any<CancellationToken>()).Returns(call =>
+        loop.RunStreamingAsync("task", Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
             capWhenRun = config.ChatBehavior.MaxOutputTokens;
-            return Replay([Final(TurnStopReason.Completed)], call.ArgAt<CancellationToken>(1));
+            return Replay([Final(TurnStopReason.Completed)], call.ArgAt<CancellationToken>(2));
         });
 
         await RunJsonAsync(command, new RunCommand.Settings { Prompt = "task", Json = true, MaxOutputTokens = 16384 });
