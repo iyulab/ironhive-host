@@ -259,7 +259,7 @@ Options of `ironhive`, `ironhive -p` and `ironhive run`:
 A prompt that is long, has quotes or line breaks, or comes from another program does not have to go through the command line: redirected
 standard input is the prompt when no other is given (`ironhive run -o jsonl < task.md`, or write to the child's stdin and close it). It is
 read as UTF-8 whatever the console's code page is (a byte order mark is honoured), and is not read at all when the command line gives the
-prompt. Empty input or bytes that are not UTF-8 fail the run. To open the interactive mode, start `ironhive` from a terminal.
+prompt. Redirected output is UTF-8 too. Empty input or bytes that are not UTF-8 fail the run. To open the interactive mode, start `ironhive` from a terminal.
 
 `--output json|jsonl`, `--timeout` or `--auto-commit` without a prompt fails with `A prompt is required.` instead of opening the interactive
 mode. `ironhive` alone takes `--update` (check for updates afterwards); `run` alone takes:

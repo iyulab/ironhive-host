@@ -15,6 +15,10 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
   UTF-8 whatever the console's code page is, without the command line's length limit or quoting. **Breaking (by observation):** `ironhive`
   with redirected stdin and no prompt now runs the input as one prompt instead of opening the interactive mode on it, and a prompt given
   twice (`run "a" -p "b"`) is refused.
+- **Redirected standard input, output and error are UTF-8 on every machine.** They followed the console's code page on Windows: an
+  answer with characters outside it reached a file or a pipe as `?`, and a `run --server` client's raw UTF-8 text was read as other
+  characters. **Breaking (by observation):** a Windows caller that decodes the output with a legacy code page now has to read UTF-8 (in
+  PowerShell, `[Console]::OutputEncoding = [Text.Encoding]::UTF8`). Output to a terminal is unchanged.
 
 ### Changed
 - **Breaking (by observation): an option no command declares is refused with exit code 1.** It used to be dropped and the command ran
