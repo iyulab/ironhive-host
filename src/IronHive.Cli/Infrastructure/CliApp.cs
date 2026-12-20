@@ -7,8 +7,8 @@ namespace IronHive.Cli.Infrastructure;
 internal static class CliApp
 {
     /// <summary>Configures <paramref name="config"/> for the program run with <paramref name="args"/>; a failure the command
-    /// line raises in a machine format is written to <paramref name="stdout"/> (the process's stdout when not given).</summary>
-    public static void Configure(IConfigurator config, string version, IReadOnlyList<string> args, TextWriter? stdout = null)
+    /// line raises in a machine format is written to <paramref name="stdout"/> and in text to <paramref name="stderr"/> (the process's own when not given).</summary>
+    public static void Configure(IConfigurator config, string version, IReadOnlyList<string> args, TextWriter? stdout = null, TextWriter? stderr = null)
     {
         config.SetApplicationName("ironhive");
         config.SetApplicationVersion(version);
@@ -16,7 +16,7 @@ internal static class CliApp
         // An option no command declares is refused, not dropped: a misspelt --permissions-file would otherwise run on the
         // working folder's rules while the host believes it supplied its own.
         config.UseStrictParsing();
-        config.SetExceptionHandler((ex, _) => CommandLineFailure.Report(ex, args, stdout ?? Console.Out));
+        config.SetExceptionHandler((ex, _) => CommandLineFailure.Report(ex, args, stdout ?? Console.Out, stderr ?? Console.Error));
 
         config.AddCommand<RunCommand>("run")
             .WithDescription("Run a single prompt and exit")

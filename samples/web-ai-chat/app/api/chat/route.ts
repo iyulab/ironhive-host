@@ -48,9 +48,9 @@ export async function POST(request: NextRequest) {
               toolCall: { id: chunk.id, name: chunk.name, arguments: chunk.arguments }
             });
           } else if (chunk.type === 'start') {
-            sseData = JSON.stringify({ type: 'start', sessionId: chunk.sessionId });
+            sseData = JSON.stringify({ type: 'start', sessionId: chunk.session_id });
           } else if (chunk.type === 'done') {
-            sseData = JSON.stringify({ type: 'done', sessionId: chunk.sessionId });
+            sseData = JSON.stringify({ type: 'done', sessionId: chunk.session_id });
           } else if (chunk.type === 'error') {
             sseData = JSON.stringify({ error: chunk.error });
           } else {

@@ -13,14 +13,14 @@ ironhive CLI를 subprocess로 호출하여 웹 채팅을 구현하는 샘플입�
 ```bash
 # JSON 출력 (CLI-G1)
 ironhive -p "Hello" --output json
-# {"content":"Hi!","sessionId":"abc123","usage":{"inputTokens":5,"outputTokens":10}}
+# {"content":"Hi!","stop_reason":"completed","session_id":"abc123","usage":{"input_tokens":5,"output_tokens":10,"total_tokens":15}, ...}
 
 # JSON Lines 스트리밍 (CLI-G3)
 ironhive -p "Hello" --output jsonl
-# {"type":"start","sessionId":"abc123"}
+# {"type":"start","session_id":"abc123"}
 # {"type":"text","content":"Hi"}
 # {"type":"text","content":"!"}
-# {"type":"done","sessionId":"abc123"}
+# {"type":"done","session_id":"abc123","stop_reason":"completed", ...}
 
 # 세션 목록 JSON (CLI-G2)
 ironhive sessions list --output json
@@ -31,7 +31,6 @@ ironhive sessions list --output json
 
 | ID | 설명 | 우선순위 |
 |----|------|----------|
-| CLI-G5 | `--plain` 플래그 (ANSI 코드 제거) | Medium |
 | CLI-G6 | stdin에서 프롬프트 읽기 (`-p -`) | Low |
 | CLI-G7 | 종료 코드 문서화 | Low |
 

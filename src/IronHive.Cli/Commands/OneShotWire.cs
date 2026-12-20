@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace IronHive.Cli.Commands;
 
 /// <summary>What a one-shot run writes on stdout.</summary>
@@ -22,8 +20,6 @@ public enum OneShotFormat
 /// </summary>
 internal static class OneShotWire
 {
-    private static readonly JsonSerializerOptions Line = new();
-
     /// <summary>
     /// The format a command line asks for, read from its words before they are parsed - for a failure of the parse itself.
     /// <c>run --server</c> is not a one-shot format and answers <see langword="null"/>.
@@ -72,14 +68,7 @@ internal static class OneShotWire
     public static string? StartFailure(OneShotFormat format, string message, string? sessionId = null, string errorKind = RunOutcome.RunErrorKind) => format switch
     {
         OneShotFormat.Json => RunOutcome.FailureJson(RunOutcome.ErrorReason, message, 0, sessionId, errorKind),
-        OneShotFormat.Jsonl => JsonSerializer.Serialize(new
-        {
-            type = "error",
-            error = message,
-            error_kind = errorKind,
-            stop_reason = RunOutcome.ErrorReason,
-            session_id = sessionId,
-        }, Line),
+        OneShotFormat.Jsonl => RunOutcome.ErrorLine(RunOutcome.ErrorReason, message, errorKind, sessionId),
         _ => null,
     };
 }

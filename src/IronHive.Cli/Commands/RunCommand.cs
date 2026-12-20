@@ -29,6 +29,7 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
     private readonly IErrorRecoveryService? _errorRecovery;
     private readonly IronHive.Agent.Mode.IToolCallPolicy? _toolCallPolicy;
     private readonly WorkspaceConfigPolicy _workspace;
+    private readonly IronHive.Agent.Mode.IModeManager? _modeManager;
 
     public RunCommand(
         IHostAgentLoopFactory factory,
@@ -38,8 +39,10 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
         ISessionManager? sessionManager = null,
         IErrorRecoveryService? errorRecovery = null,
         IronHive.Agent.Mode.IToolCallPolicy? toolCallPolicy = null,
-        WorkspaceConfigPolicy? workspace = null)
+        WorkspaceConfigPolicy? workspace = null,
+        IronHive.Agent.Mode.IModeManager? modeManager = null)
     {
+        _modeManager = modeManager;
         _workspace = workspace ?? WorkspaceConfigPolicy.ReadWorkingFolder;
         _toolCallPolicy = toolCallPolicy;
         _factory = factory;
@@ -57,28 +60,8 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
         public string? PromptArg { get; init; }
 
         [CommandOption("--json")]
-        [Description("Output the result as JSON: content, stop_reason, duration_ms, tool call counts, usage")]
+        [Description("Output the result as one JSON document (the same as --output json)")]
         public bool Json { get; init; }
-
-        [CommandOption("--max-iterations <N>")]
-        [Description("Model-call rounds allowed in this turn (overrides chatBehavior.maximumIterationsPerRequest)")]
-        public int? MaxIterations { get; init; }
-
-        [CommandOption("--max-output-tokens <N>")]
-        [Description("Output tokens per model call (overrides chatBehavior.maxOutputTokens)")]
-        public int? MaxOutputTokens { get; init; }
-
-        [CommandOption("--reasoning-effort <LEVEL>")]
-        [Description("How much the model reasons per call: none, low, medium, high, extra_high (overrides chatBehavior.reasoningEffort)")]
-        public string? ReasoningEffort { get; init; }
-
-        [CommandOption("--tool-timeout <SECONDS>")]
-        [Description("Longest one tool call may run before it is stopped (overrides chatBehavior.toolCallTimeoutSeconds)")]
-        public int? ToolTimeoutSeconds { get; init; }
-
-        [CommandOption("--timeout <SECONDS>")]
-        [Description("Stop the run after this many seconds (stop_reason \"timeout\", exit code 2)")]
-        public int? TimeoutSeconds { get; init; }
 
         [CommandOption("--server")]
         [Description("Run in server mode (JSON Lines stdin/stdout)")]
@@ -88,265 +71,37 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
         [Description("Session ID for server mode")]
         public string? SessionId { get; init; }
 
-        [CommandOption("--auto-commit")]
-        [Description("Automatically commit changes after successful execution")]
-        public bool AutoCommit { get; init; }
-
-        [CommandOption("--commit-message <MESSAGE>")]
-        [Description("Custom commit message (default: auto-generated from prompt)")]
-        public string? CommitMessage { get; init; }
-
         public string? GetPrompt() => PromptArg ?? Prompt;
+
+        internal OneShotFormat Format => Json ? OneShotFormat.Json : RequestedFormat;
 
         public override ValidationResult Validate()
         {
-            if (MaxIterations is <= 0)
+            if (Json && OutputFormat is not null && RequestedFormat != OneShotFormat.Json)
             {
-                return ValidationResult.Error("--max-iterations must be a positive number.");
+                return ValidationResult.Error("--json and --output name different formats.");
             }
 
-            if (MaxOutputTokens is <= 0)
+            if (Server && (OutputFormat is not null || Continue || ResumeSessionId is not null || Fork || PlanMode || DryRun))
             {
-                return ValidationResult.Error("--max-output-tokens must be a positive number.");
+                return ValidationResult.Error("--output, --continue, --resume, --fork, --plan and --dry-run do not apply to --server.");
             }
 
-            if (ReasoningEffort is not null && !ReasoningEffortName.TryParse(ReasoningEffort, out _))
-            {
-                return ValidationResult.Error(
-                    $"--reasoning-effort must be one of {string.Join(", ", ReasoningEffortName.Values)}.");
-            }
-
-            if (TimeoutSeconds is <= 0)
-            {
-                return ValidationResult.Error("--timeout must be a positive number of seconds.");
-            }
-
-            if (ToolTimeoutSeconds is <= 0)
-            {
-                return ValidationResult.Error("--tool-timeout must be a positive number of seconds.");
-            }
-
-            return ValidationResult.Success();
+            return base.Validate();
         }
     }
 
     public override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellationToken)
     {
-        // Ctrl+C cancels the run the way a caller's token does (a single run exits 130, a server stops and ends its turn)
-        // instead of killing the process mid-write; a second Ctrl+C still ends the process — the interactive command's
-        // convention.
-        using var interrupt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var presses = 0;
-        ConsoleCancelEventHandler onCancel = (_, e) =>
-        {
-            if (Interlocked.Increment(ref presses) > 1)
-            {
-                return;
-            }
-
-            e.Cancel = true;
-            interrupt.Cancel();
-        };
-        Console.CancelKeyPress += onCancel;
-        try
-        {
-            if (!settings.Server && ServerStartFailure.UnconfiguredProviderMessage(settings.Provider, _config) is { } unconfigured)
-            {
-                throw new InvalidOperationException(unconfigured);
-            }
-
-            if (settings.Server)
-            {
-                return await RunServerModeAsync(settings, interrupt.Token);
-            }
-
-            return await RunOnceAsync(settings, Console.Out, interrupt.Token);
-        }
-        finally
-        {
-            Console.CancelKeyPress -= onCancel;
-        }
+        using var interrupt = new ConsoleInterrupt(cancellationToken);
+        return settings.Server
+            ? await RunServerModeAsync(settings, interrupt.Token)
+            : await RunOnceAsync(settings, Console.Out, interrupt.Token);
     }
 
-    /// <summary>
-    /// One prompt, one turn, then exit — the code a script reads (<see cref="RunOutcome"/>): 0 completed, 1 error,
-    /// 2 stopped short (a step, output or time limit, or a guard), 3 content filter, 130 cancelled by the caller
-    /// (<paramref name="cancellationToken"/>). Under <c>--json</c>
-    /// <paramref name="stdout"/> carries only the result document.
-    /// </summary>
-    internal async Task<int> RunOnceAsync(Settings settings, TextWriter stdout, CancellationToken cancellationToken)
-    {
-        var prompt = settings.GetPrompt();
-
-        if (string.IsNullOrWhiteSpace(prompt))
-        {
-            if (settings.Json)
-            {
-                await stdout.WriteLineAsync(RunOutcome.FailureJson(RunOutcome.ErrorReason, "A prompt is required.", 0));
-                return RunOutcome.Error;
-            }
-
-            AnsiConsole.MarkupLine("[red]Error: Prompt is required.[/]");
-            AnsiConsole.MarkupLine("[grey]Usage: ironhive run -p \"your prompt here\"[/]");
-            return RunOutcome.Error;
-        }
-
-        // This process runs one turn, so the flag is the turn's setting: the chat client reads the cap when the loop is
-        // created below.
-        if (settings.MaxOutputTokens is { } maxOutputTokens && _config is not null)
-        {
-            _config.ChatBehavior.MaxOutputTokens = maxOutputTokens;
-        }
-
-        if (settings.ReasoningEffort is { } reasoningEffort && _config is not null)
-        {
-            _config.ChatBehavior.ReasoningEffort = reasoningEffort;
-        }
-
-        if (settings.MaxIterations is { } maxIterations && _config is not null)
-        {
-            _config.ChatBehavior.MaximumIterationsPerRequest = maxIterations;
-        }
-
-        if (settings.ToolTimeoutSeconds is { } toolTimeout && _config is not null)
-        {
-            _config.ChatBehavior.ToolCallTimeoutSeconds = toolTimeout;
-        }
-
-        // Capture initial Git state if auto-commit is enabled
-        GitStatus? initialStatus = null;
-        if (settings.AutoCommit && _workspace.SkipsWorkingFolder)
-        {
-            await Console.Error.WriteLineAsync(WorkspaceConfigPolicy.AutoCommitWarning);
-        }
-
-        if (settings.AutoCommit && GitHelper.IsGitRepository())
-        {
-            initialStatus = GitHelper.GetStatus();
-        }
-
-        using var timeout = settings.TimeoutSeconds is { } seconds ? new CancellationTokenSource(TimeSpan.FromSeconds(seconds)) : null;
-        using var linked = timeout is null
-            ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken)
-            : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
-        var clock = Stopwatch.StartNew();
-        IAgentLoop? agentLoop = null;
-        // The turn is streamed so a run cut short still reports what it did: without it a timeout left only «it did not
-        // finish», and half a benchmark's runs could not be read.
-        var progress = new RunProgress();
-
-        try
-        {
-            // Inside the error boundary: a provider that cannot be created is reported like any other failure (JSON
-            // under --json), not as unstructured text from the host.
-            agentLoop = await _factory.CreateAsync(new AgentLoopFactoryOptions
-            {
-                Provider = settings.Provider,
-                Model = settings.Model
-            }, linked.Token);
-
-            await foreach (var chunk in agentLoop.RunStreamingAsync(prompt, linked.Token))
-            {
-                progress.Add(chunk);
-            }
-
-            var response = progress.Completed
-                ?? throw new InvalidOperationException("The turn ended without its final record.");
-            var stopReason = response.StopReason ?? TurnStopReason.Completed;
-            clock.Stop();
-
-            if (settings.Json)
-            {
-                await stdout.WriteLineAsync(RunOutcome.Json(response, clock.ElapsedMilliseconds, settings.ShowThinking));
-            }
-            else
-            {
-                // Show thinking content if available and requested
-                if (settings.ShowThinking && response.ThinkingContent?.Content is not null)
-                {
-                    await stdout.WriteLineAsync("=== Thinking ===");
-                    await stdout.WriteLineAsync(response.ThinkingContent.Content);
-                    if (response.ThinkingContent.TokenCount.HasValue)
-                    {
-                        await stdout.WriteLineAsync($"(Thinking tokens: {response.ThinkingContent.TokenCount.Value})");
-                    }
-                    await stdout.WriteLineAsync("================");
-                    await stdout.WriteLineAsync();
-                }
-
-                await stdout.WriteLineAsync(response.Content);
-
-                if (settings.ShowTokens && response.Usage is not null)
-                {
-                    await stdout.WriteLineAsync();
-                    await stdout.WriteLineAsync($"Tokens: {response.Usage.InputTokens} in / {response.Usage.OutputTokens} out / {response.Usage.TotalTokens} total");
-                }
-
-                if (stopReason != TurnStopReason.Completed)
-                {
-                    await Console.Error.WriteLineAsync($"Stopped: {RunOutcome.ReasonOf(stopReason)}");
-                }
-            }
-
-            // Handle auto-commit if enabled
-            if (settings.AutoCommit && initialStatus is not null)
-            {
-                await HandleAutoCommitAsync(settings, prompt);
-            }
-
-            return RunOutcome.ExitCodeFor(stopReason);
-        }
-        catch (OperationCanceledException) when (timeout?.IsCancellationRequested == true && !cancellationToken.IsCancellationRequested)
-        {
-            var message = $"The run did not finish within {settings.TimeoutSeconds} s.";
-            if (settings.Json)
-            {
-                await stdout.WriteLineAsync(RunOutcome.CutShortJson(RunOutcome.Timeout, message, progress.SoFar(), clock.ElapsedMilliseconds, settings.ShowThinking));
-            }
-            else
-            {
-                AnsiConsole.MarkupLine($"[red]{Markup.Escape(message)}[/]");
-            }
-
-            return RunOutcome.Incomplete;
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            // The caller cancelled: neither a failure of the run nor the timeout.
-            const string message = "The run was cancelled.";
-            if (settings.Json)
-            {
-                await stdout.WriteLineAsync(RunOutcome.CutShortJson(RunOutcome.CancelledReason, message, progress.SoFar(), clock.ElapsedMilliseconds, settings.ShowThinking));
-            }
-            else
-            {
-                AnsiConsole.MarkupLine($"[yellow]{message}[/]");
-            }
-
-            return RunOutcome.Cancelled;
-        }
-        catch (Exception ex)
-        {
-            if (settings.Json)
-            {
-                await stdout.WriteLineAsync(RunOutcome.ErrorJson(ex, progress.SoFar(), clock.ElapsedMilliseconds, settings.ShowThinking));
-            }
-            else
-            {
-                AnsiConsole.MarkupLine($"[red]Error: {Markup.Escape(ex.Message)}[/]");
-            }
-
-            return RunOutcome.Error;
-        }
-        finally
-        {
-            // Dispose agent loop if it implements IAsyncDisposable
-            if (agentLoop is IAsyncDisposable disposable)
-            {
-                await disposable.DisposeAsync();
-            }
-        }
-    }
+    internal Task<int> RunOnceAsync(Settings settings, TextWriter stdout, CancellationToken cancellationToken)
+        => new OneShotRunner(_factory, _sessionManager, _modeManager, _config, _workspace)
+            .RunAsync(settings, settings.Format, settings.GetPrompt(), stdout, Console.Error, cancellationToken);
 
     internal async Task<int> RunServerModeAsync(Settings settings, CancellationToken ct, TextWriter? startFailureStdout = null, TextWriter? startFailureStderr = null)
     {
@@ -554,61 +309,5 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
                 await disposable.DisposeAsync();
             }
         }
-    }
-
-    private static Task HandleAutoCommitAsync(Settings settings, string prompt)
-    {
-        if (!GitHelper.IsGitRepository())
-        {
-            AnsiConsole.MarkupLine("[yellow]Auto-commit skipped: Not a Git repository[/]");
-            return Task.CompletedTask;
-        }
-
-        var status = GitHelper.GetStatus();
-        if (!status.HasChanges)
-        {
-            AnsiConsole.MarkupLine("[grey]Auto-commit skipped: No changes detected[/]");
-            return Task.CompletedTask;
-        }
-
-        // Stage all changes
-        if (!GitHelper.StageAll())
-        {
-            AnsiConsole.MarkupLine("[red]Auto-commit failed: Could not stage changes[/]");
-            return Task.CompletedTask;
-        }
-
-        // Generate commit message
-        var commitMessage = settings.CommitMessage ?? GenerateCommitMessage(prompt, status);
-
-        // Create commit
-        if (GitHelper.Commit(commitMessage))
-        {
-            AnsiConsole.WriteLine();
-            AnsiConsole.MarkupLine($"[green]✓[/] Changes committed: {Markup.Escape(commitMessage)}");
-            AnsiConsole.MarkupLine($"[grey]  {status.TotalChangedFiles} file(s) changed[/]");
-        }
-        else
-        {
-            AnsiConsole.MarkupLine("[red]Auto-commit failed: Could not create commit[/]");
-        }
-
-        return Task.CompletedTask;
-    }
-
-    private static string GenerateCommitMessage(string prompt, GitStatus status)
-    {
-        // Create a concise commit message based on the prompt
-        var truncatedPrompt = prompt.Length > 50
-            ? string.Concat(prompt.AsSpan(0, 47), "...")
-            : prompt;
-
-        // Clean up the prompt for use in commit message
-        truncatedPrompt = truncatedPrompt
-            .Replace("\n", " ")
-            .Replace("\r", "")
-            .Trim();
-
-        return $"ironhive: {truncatedPrompt}";
     }
 }

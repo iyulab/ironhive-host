@@ -27,7 +27,6 @@ ironhive-cli 통합 방식별 샘플 프로젝트입니다.
 | CLI-G1 | `--output json` | ✅ 구현됨 |
 | CLI-G2 | `sessions list --output json` | ✅ 구현됨 |
 | CLI-G3 | `--output jsonl` (스트리밍) | ✅ 구현됨 |
-| CLI-G5 | `--plain` 플래그 | 🔲 대기 |
 
 #### Core 라이브러리 (console-chat)
 

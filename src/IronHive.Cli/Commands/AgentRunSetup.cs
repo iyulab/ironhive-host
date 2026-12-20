@@ -1,0 +1,108 @@
+using IronHive.Agent.Loop;
+using IronHive.Agent.Mode;
+using IronHive.Host.Config;
+using IronHive.Host.Session;
+
+namespace IronHive.Cli.Commands;
+
+/// <summary>
+/// The steps a one-shot run and an interactive session take before their first turn: the limits of the command line, the
+/// session it names, the mode it asks for. <c>notice</c> receives the lines a person reads about them.
+/// </summary>
+internal static class AgentRunSetup
+{
+    /// <summary>Puts the command line's limits into the configuration. Before the loop is created: the chat client reads them then.</summary>
+    public static void ApplyLimits(OneShotSettings settings, IronHiveConfig? config)
+    {
+        if (config is null)
+        {
+            return;
+        }
+
+        config.ChatBehavior.MaxOutputTokens = settings.MaxOutputTokens ?? config.ChatBehavior.MaxOutputTokens;
+        config.ChatBehavior.ReasoningEffort = settings.ReasoningEffort ?? config.ChatBehavior.ReasoningEffort;
+        config.ChatBehavior.MaximumIterationsPerRequest = settings.MaxIterations ?? config.ChatBehavior.MaximumIterationsPerRequest;
+        config.ChatBehavior.ToolCallTimeoutSeconds = settings.ToolTimeoutSeconds ?? config.ChatBehavior.ToolCallTimeoutSeconds;
+    }
+
+    /// <summary>
+    /// The earlier session the command line names, or <see langword="null"/> when it starts a new one. Writes nothing, so it
+    /// runs before the loop is created and a start that fails leaves no session behind.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The session <c>--resume</c> names does not exist.</exception>
+    public static async Task<Session?> FindSessionAsync(
+        OneShotSettings settings, ISessionManager sessions, string projectPath, Func<string, Task> notice, CancellationToken cancellationToken)
+    {
+        if (settings.Continue)
+        {
+            var latest = await sessions.GetLatestSessionAsync(projectPath, cancellationToken: cancellationToken);
+            if (latest is null)
+            {
+                await notice("No previous session found. Starting new session.");
+            }
+
+            return latest;
+        }
+
+        return string.IsNullOrEmpty(settings.ResumeSessionId)
+            ? null
+            : await sessions.LoadSessionAsync(settings.ResumeSessionId, cancellationToken: cancellationToken)
+                ?? throw new InvalidOperationException($"Session not found: {settings.ResumeSessionId}");
+    }
+
+    /// <summary>
+    /// The session the turns are written to: <paramref name="found"/> (or its fork) with its history given to
+    /// <paramref name="loop"/>, or a new one.
+    /// </summary>
+    public static async Task<Session> OpenSessionAsync(
+        Session? found, OneShotSettings settings, ISessionManager sessions, string projectPath, IAgentLoop loop, Func<string, Task> notice, CancellationToken cancellationToken)
+    {
+        if (found is null)
+        {
+            return await sessions.CreateSessionAsync(projectPath, settings.Model ?? "default", cancellationToken: cancellationToken);
+        }
+
+        var session = found;
+        if (settings.Fork)
+        {
+            session = await sessions.ForkSessionAsync(found, cancellationToken: cancellationToken);
+            await notice($"Forked session {found.Id} -> {session.Id}");
+        }
+        else
+        {
+            await notice($"{(settings.Continue ? "Continuing" : "Resuming")} session: {session.Id}");
+        }
+
+        var history = HistoryRepair.CloseUnansweredCalls(
+            await sessions.RestoreContextAsync(session, cancellationToken: cancellationToken), skipCallIds: []);
+        if (history.Count > 0)
+        {
+            loop.InitializeHistory(history);
+            await notice($"Restored {history.Count} messages from session history.");
+        }
+
+        return session;
+    }
+
+    /// <summary>Planning (read-only) under <c>--plan</c> or <c>--dry-run</c>, otherwise working.</summary>
+    public static async Task EnterModeAsync(OneShotSettings settings, IModeManager? modes, Func<string, Task> notice)
+    {
+        if (!settings.PlanMode && !settings.DryRun)
+        {
+            modes?.Fire(ModeTrigger.StartWorking);
+            return;
+        }
+
+        if (modes is null)
+        {
+            throw new InvalidOperationException("--plan and --dry-run need a mode manager.");
+        }
+
+        modes.Fire(ModeTrigger.StartPlanning);
+        await notice("Mode: Planning (read-only)");
+        if (settings.DryRun)
+        {
+            await notice("Dry-run: enabled (no execution)");
+        }
+    }
+}

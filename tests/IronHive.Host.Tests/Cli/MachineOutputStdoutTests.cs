@@ -13,8 +13,8 @@ using Spectre.Console.Cli;
 namespace IronHive.Host.Tests.Cli;
 
 /// <summary>
-/// Under <c>-p --output json|jsonl</c> stdout carries only the documented objects - a host reads it line by line as the run's
-/// record. Notices (session resumed / forked / restored, interrupt, update available) go to stderr.
+/// The record of a one-shot run, which <c>ironhive -p</c> and <c>ironhive run</c> share: stdout carries only the documented
+/// objects (or, in text, the answer) and notices go to stderr.
 /// </summary>
 [Collection(nameof(ProcessWorkingDirectoryScope))]
 public sealed class MachineOutputStdoutTests : IDisposable
@@ -40,7 +40,7 @@ public sealed class MachineOutputStdoutTests : IDisposable
         var (app, sessions) = Assemble();
         var first = await RunAsync(app, ["-p", "first", "--output", "jsonl"]);
         first.Exit.Should().Be(0);
-        var id = JsonElement.Parse(first.Out.Split('\n')[0]).GetProperty("sessionId").GetString()!;
+        var id = JsonElement.Parse(first.Out.Split('\n')[0]).GetProperty("session_id").GetString()!;
 
         string[] args = fork ? ["-r", id, "--fork", "-p", "again", "--output", "jsonl"] : ["-r", id, "-p", "again", "--output", "jsonl"];
         var second = await RunAsync(app, args);
@@ -59,38 +59,122 @@ public sealed class MachineOutputStdoutTests : IDisposable
         (await sessions.LoadSessionAsync(id, cancellationToken: Ct)).Should().NotBeNull();
     }
 
-    // Positive control: in text mode the same notice is on stdout, as before - the test above is not passing because the
-    // notice is never written.
+    // The rule is the same in text: stdout is the answer, so a script can capture it; notices are on stderr.
     [Fact]
-    public async Task InTextMode_TheResumeNotice_StaysOnStdout()
+    public async Task InTextMode_StdoutIsTheAnswer_AndTheResumeNoticeIsOnStderr()
     {
         var (app, _) = Assemble();
         var first = await RunAsync(app, ["-p", "first", "--output", "jsonl"]);
-        var id = JsonElement.Parse(first.Out.Split('\n')[0]).GetProperty("sessionId").GetString()!;
+        var id = JsonElement.Parse(first.Out.Split('\n')[0]).GetProperty("session_id").GetString()!;
 
-        var second = await RunAsync(app, ["-r", id, "-p", "again", "--plain"]);
+        var second = await RunAsync(app, ["-r", id, "-p", "again"]);
 
-        second.Out.Should().Contain("Resuming session");
+        second.Out.Trim().Should().Be("ok");
+        second.Err.Should().Contain("Resuming session");
     }
 
     [Theory]
-    [InlineData("jsonl", "type")]
-    [InlineData("json", "code")]
-    public async Task AResumeOfAnUnknownSession_IsOneErrorObjectOnStdout(string format, string field)
+    [InlineData("jsonl")]
+    [InlineData("json")]
+    public async Task AResumeOfAnUnknownSession_IsOneErrorObjectOnStdout(string format)
     {
         var (app, _) = Assemble();
 
         var run = await RunAsync(app, ["-r", "no-such-session", "-p", "hi", "--output", format]);
 
         run.Exit.Should().Be(1);
-        var lines = run.Out.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        lines.Should().ContainSingle();
-        var root = JsonElement.Parse(lines[0]);
-        root.TryGetProperty(field, out _).Should().BeTrue();
+        var root = JsonElement.Parse(run.Out);
         root.GetProperty("error").GetString().Should().Contain("no-such-session");
+        root.GetProperty("error_kind").GetString().Should().Be("run");
+        root.GetProperty("stop_reason").GetString().Should().Be("error");
     }
 
-    private (CommandApp<DefaultCommand> App, ISessionManager Sessions) Assemble()
+    public static TheoryData<string[]> BothForms() => new() { { ["-p", "hi"] }, { ["run", "hi"] } };
+
+    // One path behind both forms: the same record, the same exit code, and the turn is in a session either can resume.
+    [Theory]
+    [MemberData(nameof(BothForms))]
+    public async Task UnderJsonl_TheLastRecord_SaysHowTheTurnEnded(string[] form)
+    {
+        var (app, sessions) = Assemble(TurnStopReason.StepLimit);
+
+        var run = await RunAsync(app, [.. form, "-o", "jsonl"]);
+
+        run.Exit.Should().Be(2, "the turn stopped at the step limit");
+        var records = run.Out.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => JsonElement.Parse(l)).ToList();
+        records.Select(r => r.GetProperty("type").GetString()).Should().Equal("start", "text", "tool_call", "tool_result", "done");
+        var done = records[^1];
+        done.GetProperty("stop_reason").GetString().Should().Be("step_limit");
+        done.GetProperty("tool_calls").GetInt32().Should().Be(1);
+        done.GetProperty("failed_tool_calls").GetInt32().Should().Be(1);
+        done.GetProperty("usage").GetProperty("input_tokens").GetInt64().Should().Be(7);
+        var id = done.GetProperty("session_id").GetString()!;
+        records[0].GetProperty("session_id").GetString().Should().Be(id);
+        var session = await sessions.LoadSessionAsync(id, cancellationToken: Ct);
+        (await sessions.RestoreContextAsync(session!, cancellationToken: Ct)).Should().Contain(m => m.Text == "hi");
+    }
+
+    [Theory]
+    [MemberData(nameof(BothForms))]
+    public async Task UnderJson_TheDocument_IsTheSame(string[] form)
+    {
+        var (app, _) = Assemble(TurnStopReason.StepLimit);
+
+        var run = await RunAsync(app, [.. form, "-o", "json"]);
+
+        run.Exit.Should().Be(2);
+        var root = JsonElement.Parse(run.Out);
+        root.GetProperty("content").GetString().Should().Be("ok");
+        root.GetProperty("stop_reason").GetString().Should().Be("step_limit");
+        root.GetProperty("calls")[0].GetProperty("tool").GetString().Should().Be("read_file");
+        root.GetProperty("session_id").GetString().Should().NotBeNullOrEmpty();
+    }
+
+    [Theory]
+    [MemberData(nameof(BothForms))]
+    public async Task InText_AStoppedTurn_SaysSoOnStderr(string[] form)
+    {
+        var (app, _) = Assemble(TurnStopReason.StepLimit);
+
+        var run = await RunAsync(app, form);
+
+        run.Exit.Should().Be(2);
+        run.Out.Trim().Should().Be("ok");
+        run.Err.Should().Contain("-> Calling tool: read_file").And.Contain("Stopped: step_limit");
+    }
+
+    // A failure mid-turn ends the stream with the error record, not with a done.
+    [Fact]
+    public async Task UnderJsonl_AFailedTurn_EndsWithTheErrorRecord()
+    {
+        var (app, _) = Assemble(fail: new HttpRequestException("connection refused"));
+
+        var run = await RunAsync(app, ["-p", "hi", "-o", "jsonl"]);
+
+        run.Exit.Should().Be(1);
+        var records = run.Out.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => JsonElement.Parse(l)).ToList();
+        records.Select(r => r.GetProperty("type").GetString()).Should().Equal("start", "text", "error");
+        records[^1].GetProperty("error_kind").GetString().Should().Be("provider");
+        records[^1].GetProperty("session_id").GetString().Should().Be(records[0].GetProperty("session_id").GetString());
+    }
+
+    // Without a prompt these would open the interactive mode, which a script cannot answer.
+    [Theory]
+    [InlineData("-o", "jsonl")]
+    [InlineData("--timeout", "5")]
+    [InlineData("-p", "")]
+    public async Task AOneShotOptionWithoutAPrompt_FailsForThePrompt(params string[] args)
+    {
+        var (app, _) = Assemble();
+
+        var run = await RunAsync(app, args);
+
+        run.Exit.Should().Be(1);
+        (run.Out + run.Err).Should().Contain("A prompt is required.");
+    }
+
+    private (CommandApp<DefaultCommand> App, ISessionManager Sessions) Assemble(
+        TurnStopReason stop = TurnStopReason.Completed, Exception? fail = null)
     {
         Directory.SetCurrentDirectory(_folder);
         var sessions = new SessionManager(Path.Combine(_folder, "sessions"));
@@ -100,7 +184,7 @@ public sealed class MachineOutputStdoutTests : IDisposable
             {
                 var loop = Substitute.For<IAgentLoop>();
                 loop.RunStreamingAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-                    .Returns(c => Answer(c.ArgAt<CancellationToken>(1)));
+                    .Returns(c => Answer(stop, fail, c.ArgAt<CancellationToken>(1)));
                 return Task.FromResult(loop);
             });
 
@@ -108,14 +192,55 @@ public sealed class MachineOutputStdoutTests : IDisposable
         services.AddIronHiveServices();
         services.AddSingleton(factory);
         services.AddSingleton<ISessionManager>(sessions);
-        return (new CommandApp<DefaultCommand>(new TypeRegistrar(services)), sessions);
+        services.AddSingleton<IHostAgentLoopFactory>(new HostFactory(factory));
+        var app = new CommandApp<DefaultCommand>(new TypeRegistrar(services));
+        app.Configure(c => c.AddCommand<RunCommand>("run"));
+        return (app, sessions);
     }
 
-    private static async IAsyncEnumerable<AgentResponseChunk> Answer([EnumeratorCancellation] CancellationToken cancellationToken)
+    private sealed class HostFactory(IAgentLoopFactory inner) : IHostAgentLoopFactory
+    {
+        public Task<IAgentLoop> CreateAsync(CancellationToken cancellationToken = default)
+            => inner.CreateAsync(cancellationToken);
+
+        public Task<IAgentLoop> CreateAsync(AgentLoopFactoryOptions options, CancellationToken cancellationToken = default)
+            => inner.CreateAsync(options, cancellationToken);
+
+        public Task<CreatedAgentLoop> CreateWithPipelineAsync(AgentLoopFactoryOptions options, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+    }
+
+    // One text piece; a turn that does not complete also made a call that failed.
+    private static async IAsyncEnumerable<AgentResponseChunk> Answer(
+        TurnStopReason stop, Exception? fail, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         await Task.Yield();
         cancellationToken.ThrowIfCancellationRequested();
         yield return new AgentResponseChunk { TextDelta = "ok" };
+        if (fail is not null)
+        {
+            throw fail;
+        }
+
+        List<ToolCallResult> calls = [];
+        if (stop != TurnStopReason.Completed)
+        {
+            var call = new ToolCallResult { CallId = "c1", ToolName = "read_file", Arguments = "{}", Result = "no such file", Success = false };
+            calls.Add(call);
+            yield return new AgentResponseChunk { ToolCallDelta = new ToolCallChunk { Id = "c1", NameDelta = "read_file", ArgumentsDelta = "{}", IsComplete = true } };
+            yield return new AgentResponseChunk { ToolResult = call };
+        }
+
+        yield return new AgentResponseChunk
+        {
+            Turn = new TurnRecord
+            {
+                Content = "ok",
+                ToolCalls = calls,
+                StopReason = stop,
+                Usage = new TokenUsage { InputTokens = 7, OutputTokens = 3 },
+            },
+        };
     }
 
     private static async Task<(int Exit, string Out, string Err)> RunAsync(CommandApp<DefaultCommand> app, string[] args)

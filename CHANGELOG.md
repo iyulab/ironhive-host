@@ -9,12 +9,29 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
 
 ### Changed
 - **Breaking (by observation): an option no command declares is refused with exit code 1.** It used to be dropped and the command ran
-  without it, so a misspelt `--permissions-file` ran on the working folder's rules. Text output prints the parser's message; under
+  without it, so a misspelt `--permissions-file` ran on the working folder's rules. Text output prints the parser's message on stderr; under
   `-o json|jsonl` and `run --json` the refusal is the format's failure object on stdout. Every other command-line failure (a value
   that does not parse, a settings check such as `--max-iterations 0`) also exits 1 where it exited -1, with the same failure
   object under a machine format. `ironhive -p` now also takes
   `--no-workspace-config`, `--plugins-file` and `--permissions-file`, as `run` does. Migration: remove options the command does not
   declare (`ironhive <command> --help` lists them).
+
+- **Breaking: `ironhive -p` and `ironhive run` are one path - the same options, output, sessions and exit codes.** Each now takes the
+  options only the other had (`-o`, `-c`, `-r`, `--fork`, `--plan`, `--dry-run`, `--no-stream` on `run`; `--timeout`, `--auto-commit`
+  and the limits on `-p`), and `--fork` also works with `-c`. Migration for a reader of `-p --output json|jsonl`:
+  - keys are snake case and always present (`null` instead of omitted): `sessionId` is `session_id`, `usage.inputTokens` is
+    `usage.input_tokens`, `thinking.tokenCount` is `thinking.token_count`;
+  - `json` is the document `run --json` prints: `toolCalls[].name` is `calls[].tool`, `success` is `outcome`, arguments are cut to 300
+    characters and a tool's result is not included (read `tool_result` from `jsonl`); an error has `error_kind` and `stop_reason`
+    instead of `code`;
+  - `jsonl` `done` adds `stop_reason`, `duration_ms`, the call counts and `usage`; `error` adds `error_kind`, `stop_reason`, `session_id`;
+  - the exit code is 2 for a turn that stopped short and 3 for a content filter, where `-p` exited 0.
+- **Breaking: `run` records its turn in a session** (`session_id` in its output); `ironhive sessions` lists it and `-c` continues it.
+- **Breaking: in text, stdout is the answer and nothing else.** Notices, `-> Calling tool`, errors and the auto-commit result are on stderr.
+  `run` streams the answer (`--no-stream` waits), and `-p --no-stream` prints it without the panel. `--plain` is removed: the text is always plain. Migration: drop `--plain`.
+- **Breaking: a command line that contradicts itself is refused:** an unknown `--output` format, `-c` with `-r`, `--fork` without either,
+  `--json` with another `--output`, a session, mode or output option with `--server`. `--output json|jsonl`, `--timeout`, `--auto-commit`
+  or an empty `-p` without a prompt fails instead of opening the interactive mode.
 
 ### Fixed
 - **Breaking (by observation): `-p --output json|jsonl` writes only its documented objects to stdout.** The notices `Resuming session`,

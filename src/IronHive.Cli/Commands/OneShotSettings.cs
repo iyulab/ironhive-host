@@ -1,4 +1,6 @@
 using System.ComponentModel;
+using IronHive.Host.Config;
+using Spectre.Console;
 using Spectre.Console.Cli;
 
 namespace IronHive.Cli.Commands;
@@ -46,4 +48,115 @@ public abstract class OneShotSettings : CommandSettings
     [CommandOption("--permissions-file <PATH>")]
     [Description("Permission file the host supplies (absolute path; .json, .yaml or .yml, the format of .ironhive/permissions.*). It is then the only source of permission rules: the working folder's permission file and the permissions section of config.yaml are not used, with or without --no-workspace-config (env: IRONHIVE_PERMISSIONS_FILE)")]
     public string? PermissionsFile { get; init; }
+
+    [CommandOption("-c|--continue")]
+    [Description("Continue the most recent session")]
+    public bool Continue { get; init; }
+
+    [CommandOption("-r|--resume <SESSION_ID>")]
+    [Description("Resume a specific session by ID")]
+    public string? ResumeSessionId { get; init; }
+
+    [CommandOption("--fork")]
+    [Description("Fork the resumed session (create a new branch from the session)")]
+    public bool Fork { get; init; }
+
+    [CommandOption("-o|--output <FORMAT>")]
+    [Description("Output format: text (default), json, jsonl (streaming JSON lines)")]
+    public string? OutputFormat { get; init; }
+
+    [CommandOption("--max-iterations <N>")]
+    [Description("Model-call rounds allowed in this turn (overrides chatBehavior.maximumIterationsPerRequest)")]
+    public int? MaxIterations { get; init; }
+
+    [CommandOption("--max-output-tokens <N>")]
+    [Description("Output tokens per model call (overrides chatBehavior.maxOutputTokens)")]
+    public int? MaxOutputTokens { get; init; }
+
+    [CommandOption("--reasoning-effort <LEVEL>")]
+    [Description("How much the model reasons per call: none, low, medium, high, extra_high (overrides chatBehavior.reasoningEffort)")]
+    public string? ReasoningEffort { get; init; }
+
+    [CommandOption("--tool-timeout <SECONDS>")]
+    [Description("Longest one tool call may run before it is stopped (overrides chatBehavior.toolCallTimeoutSeconds)")]
+    public int? ToolTimeoutSeconds { get; init; }
+
+    [CommandOption("--timeout <SECONDS>")]
+    [Description("Stop the run after this many seconds (stop_reason \"timeout\", exit code 2)")]
+    public int? TimeoutSeconds { get; init; }
+
+    [CommandOption("--no-stream")]
+    [Description("Disable streaming output (wait for complete response)")]
+    public bool NoStream { get; init; }
+
+    [CommandOption("--plan")]
+    [Description("Enter planning mode (read-only exploration)")]
+    public bool PlanMode { get; init; }
+
+    [CommandOption("--dry-run")]
+    [Description("Show what would be done without executing")]
+    public bool DryRun { get; init; }
+
+    [CommandOption("--auto-commit")]
+    [Description("Automatically commit changes after successful execution")]
+    public bool AutoCommit { get; init; }
+
+    [CommandOption("--commit-message <MESSAGE>")]
+    [Description("Custom commit message (default: auto-generated from prompt)")]
+    public string? CommitMessage { get; init; }
+
+    /// <summary>The format <c>--output</c> names; text when it is not given.</summary>
+    internal OneShotFormat RequestedFormat => OneShotWire.Parse(OutputFormat) ?? OneShotFormat.Text;
+
+    /// <summary>
+    /// Whether the command line asks for one run and an exit: it gives a prompt, or an option that only such a run has - which
+    /// then fails for its missing prompt instead of opening the interactive mode a script cannot answer.
+    /// </summary>
+    internal bool IsOneShot => Prompt is not null || RequestedFormat != OneShotFormat.Text || TimeoutSeconds is not null || AutoCommit;
+
+    public override ValidationResult Validate()
+    {
+        if (MaxIterations is <= 0)
+        {
+            return ValidationResult.Error("--max-iterations must be a positive number.");
+        }
+
+        if (MaxOutputTokens is <= 0)
+        {
+            return ValidationResult.Error("--max-output-tokens must be a positive number.");
+        }
+
+        if (ReasoningEffort is not null && !ReasoningEffortName.TryParse(ReasoningEffort, out _))
+        {
+            return ValidationResult.Error(
+                $"--reasoning-effort must be one of {string.Join(", ", ReasoningEffortName.Values)}.");
+        }
+
+        if (TimeoutSeconds is <= 0)
+        {
+            return ValidationResult.Error("--timeout must be a positive number of seconds.");
+        }
+
+        if (ToolTimeoutSeconds is <= 0)
+        {
+            return ValidationResult.Error("--tool-timeout must be a positive number of seconds.");
+        }
+
+        if (OutputFormat is not null && OneShotWire.Parse(OutputFormat) is null)
+        {
+            return ValidationResult.Error($"--output must be text, json or jsonl, not '{OutputFormat}'.");
+        }
+
+        if (Continue && ResumeSessionId is not null)
+        {
+            return ValidationResult.Error("--continue and --resume both name a session; use one.");
+        }
+
+        if (Fork && !Continue && ResumeSessionId is null)
+        {
+            return ValidationResult.Error("--fork needs the session to fork: add --continue or --resume <SESSION_ID>.");
+        }
+
+        return ValidationResult.Success();
+    }
 }

@@ -22,28 +22,30 @@ export interface IronHiveOptions {
 
 export interface ChatResponse {
   content: string;
-  sessionId?: string;
-  usage?: {
-    inputTokens: number;
-    outputTokens: number;
-    totalTokens: number;
-  };
-  thinking?: {
+  session_id: string | null;
+  stop_reason: string;
+  error: string | null;
+  usage: {
+    input_tokens: number;
+    output_tokens: number;
+    total_tokens: number;
+  } | null;
+  thinking: {
     content: string;
-    tokenCount?: number;
-  };
-  toolCalls?: Array<{
-    name: string;
+    token_count: number | null;
+  } | null;
+  calls: Array<{
+    tool: string;
+    outcome: 'ok' | 'failed' | 'refused' | 'unknown' | 'unfinished';
     arguments: string;
-    result: string;
-    success: boolean;
   }>;
 }
 
 export interface StreamChunk {
-  type: 'start' | 'text' | 'thinking' | 'tool_call' | 'done' | 'error';
+  type: 'start' | 'text' | 'thinking' | 'addendum' | 'tool_call' | 'tool_result' | 'done' | 'error';
   content?: string;
-  sessionId?: string;
+  session_id?: string | null;
+  stop_reason?: string;
   id?: string;
   name?: string;
   arguments?: string;
@@ -96,21 +98,12 @@ export class IronHiveCli extends EventEmitter {
         stderr += data.toString();
       });
 
+      // Every ending - an answer, a limit, an error - is the same document; `stop_reason` and `error` tell them apart.
       proc.on('close', (code) => {
-        if (code === 0) {
-          try {
-            const response = JSON.parse(stdout) as ChatResponse;
-            resolve(response);
-          } catch {
-            resolve({ content: stdout });
-          }
-        } else {
-          try {
-            const error = JSON.parse(stdout);
-            resolve({ content: '', ...error });
-          } catch {
-            resolve({ content: '', sessionId: undefined });
-          }
+        try {
+          resolve(JSON.parse(stdout) as ChatResponse);
+        } catch {
+          reject(new Error(`ironhive exited ${code}: ${stderr}`));
         }
       });
 
@@ -252,13 +245,11 @@ export class IronHiveCli extends EventEmitter {
  * Remaining Gaps (after CLI-G1, G2, G3 implementation):
  *
  * Gap CLI-G4: Session ID in response - Now included in JSON output
- * Gap CLI-G5: --plain flag - May still be useful for non-JSON text output
  * Gap CLI-G6: stdin prompt support - For long prompts
  * Gap CLI-G7: Exit codes documentation - For error handling
  */
 export const REMAINING_GAPS = [
   { id: 'CLI-G4', description: 'Session ID now included via --output json', status: 'resolved' },
-  { id: 'CLI-G5', description: '--plain flag for non-JSON text output', priority: 'medium' },
   { id: 'CLI-G6', description: 'Read prompt from stdin (--prompt -)', priority: 'low' },
   { id: 'CLI-G7', description: 'Documented exit codes for errors', priority: 'low' },
 ];

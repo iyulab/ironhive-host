@@ -4,7 +4,6 @@ using IronHive.Cli.Commands;
 using IronHive.Cli.Infrastructure;
 using IronHive.Host.Tests.Config;
 using Microsoft.Extensions.DependencyInjection;
-using Spectre.Console;
 using Spectre.Console.Cli;
 
 namespace IronHive.Host.Tests.Cli;
@@ -38,11 +37,11 @@ public sealed class CommandLineParsingTests : IDisposable
     [InlineData("run", "hi", "--permisions-file", "rules.json")]
     public async Task AnUndeclaredOption_IsRefused_WithExitCodeOne(params string[] args)
     {
-        var (code, stdout, console) = await RunAsync(args);
+        var (code, stdout, stderr) = await RunAsync(args);
 
         code.Should().Be(1);
         stdout.Should().BeEmpty("text output has no failure object");
-        console.Should().Contain("Unknown option");
+        stderr.Should().Contain("Unknown option");
     }
 
     [Theory]
@@ -83,10 +82,10 @@ public sealed class CommandLineParsingTests : IDisposable
     [InlineData("run", "--json", "--max-iterations", "0", "hi")]
     public async Task AValidationFailure_EndsWithExitCodeOne(params string[] args)
     {
-        var (code, stdout, console) = await RunAsync(args);
+        var (code, stdout, stderr) = await RunAsync(args);
 
         code.Should().Be(1);
-        (stdout + console).Should().Contain("--max-iterations must be a positive number.");
+        (stdout + stderr).Should().Contain("--max-iterations must be a positive number.");
     }
 
     // An exception that escaped a command is reported with its own message (no "Error:" prefix in the object) and the
@@ -96,7 +95,7 @@ public sealed class CommandLineParsingTests : IDisposable
     {
         using var stdout = new StringWriter();
 
-        var code = CommandLineFailure.Report(new HttpRequestException("connection refused"), ["run", "--json", "hi"], stdout);
+        var code = CommandLineFailure.Report(new HttpRequestException("connection refused"), ["run", "--json", "hi"], stdout, TextWriter.Null);
 
         code.Should().Be(1);
         using var document = JsonDocument.Parse(stdout.ToString());
@@ -116,11 +115,11 @@ public sealed class CommandLineParsingTests : IDisposable
         File.WriteAllText(
             Path.Combine(_folder, ".ironhive", "config.yaml"),
             "providers:\n  - id: gw\n    wire: Anthropic\n    baseUrl: https://gw.example.com\n");
-        var (code, stdout, console) = await RunAsync([.. args, "--no-workspace-config", "--permissions-file", rules, "--plugins-file", rules]);
+        var (code, stdout, stderr) = await RunAsync([.. args, "--no-workspace-config", "--permissions-file", rules, "--plugins-file", rules]);
 
         code.Should().Be(1, "the unusable provider stops the run");
         stdout.Should().BeEmpty("the command line did not fail");
-        console.Should().NotContain("Unknown option");
+        stderr.Should().NotContain("Unknown option");
     }
 
     [Theory]
@@ -142,26 +141,17 @@ public sealed class CommandLineParsingTests : IDisposable
         OneShotWire.Requested(["run", "--server", "--json"]).Should().BeNull();
     }
 
-    private async Task<(int Code, string Stdout, string Console)> RunAsync(string[] args)
+    private async Task<(int Code, string Stdout, string Stderr)> RunAsync(string[] args)
     {
         Directory.SetCurrentDirectory(_folder);
         var services = new ServiceCollection();
         services.AddIronHiveServices();
         var app = new CommandApp<DefaultCommand>(new TypeRegistrar(services));
         using var stdout = new StringWriter();
-        app.Configure(config => CliApp.Configure(config, "0.0.0-test", args, stdout));
+        using var stderr = new StringWriter();
+        app.Configure(config => CliApp.Configure(config, "0.0.0-test", args, stdout, stderr));
 
-        var console = AnsiConsole.Console;
-        using var written = new StringWriter();
-        try
-        {
-            AnsiConsole.Console = AnsiConsole.Create(new AnsiConsoleSettings { Ansi = AnsiSupport.No, Out = new AnsiConsoleOutput(written) });
-            var code = await app.RunAsync(args, Ct);
-            return (code, stdout.ToString(), written.ToString());
-        }
-        finally
-        {
-            AnsiConsole.Console = console;
-        }
+        var code = await app.RunAsync(args, Ct);
+        return (code, stdout.ToString(), stderr.ToString());
     }
 }

@@ -136,9 +136,6 @@ ironhive -p "Hello" --output json
 
 # Streaming JSON Lines
 ironhive -p "Hello" --output jsonl
-
-# Plain text (no ANSI)
-ironhive -p "Hello" --plain
 ```
 
 ### Without an API key
@@ -159,57 +156,28 @@ run is slower (model download + load); later runs start from the cache.
 
 ### JSON Output Schema
 
-`--output json`/`jsonl` is meant for programmatic consumption — piping into `jq`, another process,
-or a script. Fields that would otherwise serialize as `null` (`sessionId`, `usage`, `thinking`,
-`toolCalls`) are **omitted from the object entirely** rather than written as `null`.
+`ironhive -p "..."` and `ironhive run "..."` are one command: the same options, the same output, the same exit codes, and both record
+the turn in a session that `-c` / `-r` can pick up (the start record or the document names it). `--output json`/`jsonl` is meant for
+another process to read; `run --json` is `--output json`.
 
-Under `json`/`jsonl`, stdout carries only these objects. Notices - `Resuming session`, `Forked session`, `Restored N messages`,
-the interrupt notice on Ctrl+C, an available update - go to stderr. A run that ends before its prompt starts (an unknown `-r` id,
-a provider that cannot be used) writes the same error object: `{ "error": "<message>", "code": 1 }` for `json`,
-`{ "type": "error", "error": "<message>" }` (with no `start` before it) for `jsonl`.
+stdout carries only the run's record - in text, the answer. Notices go to stderr: `Resuming session`, `Forked session`, `Restored N
+messages`, `-> Calling tool`, `Stopped: <reason>`, the interrupt notice on Ctrl+C, the auto-commit result, an available update, and in text
+the error itself. Keys are always present; a value that is not known is `null`.
 
-**`--output json`** (single response, `-p`/`--prompt`):
+**`--output json`** - one document, described with its exit codes under [CLI Reference](#cli-reference).
 
-```jsonc
-{
-  "content": "string",                 // always present — the assistant's text reply
-  "sessionId": "string",               // omitted if no session is active
-  "usage": {                           // omitted if usage wasn't reported
-    "inputTokens": 0,
-    "outputTokens": 0,
-    "totalTokens": 0
-  },
-  "thinking": {                        // present only with --show-thinking AND the model returned thinking content
-    "content": "string",
-    "tokenCount": 0
-  },
-  "toolCalls": [                       // omitted if no tools were called
-    {
-      "name": "string",
-      "arguments": "string",           // JSON-encoded arguments, as a string
-      "result": "string",
-      "success": true                  // true | false | null — null means the outcome is unknown
-                                        // (unset unless the underlying IChatClient has
-                                        // Microsoft.Extensions.AI function-invocation middleware)
-    }
-  ]
-}
-```
-
-On cancellation (Ctrl+C) or an unhandled error, the object is replaced with an error shape instead:
-`{ "error": "cancelled", "code": 130 }` or `{ "error": "<message>", "code": 1 }`.
-
-**`--output jsonl`** (streaming JSON Lines — one object per line, discriminated by `type`):
+**`--output jsonl`** - one object per line, discriminated by `type`:
 
 | `type` | Fields | When |
 |---|---|---|
-| `start` | `sessionId` | First line, always |
+| `start` | `session_id` | Before the prompt is sent |
 | `thinking` | `content` | Only with `--show-thinking`, once per thinking delta |
 | `text` | `content` | Once per text delta |
-| `tool_call` | `id`, `name`, `arguments` | Once per tool-call delta (`arguments` is JSON-encoded) |
-| `tool_result` | `id`, `name`, `success`, `result` | When a tool finishes (`id` pairs it with its `tool_call`; `success` is `null` when the outcome is unknown). Only when the chat client invokes tools |
-| `done` | `sessionId` | Last line on success |
-| `error` | `error` | Instead of `done`, on cancellation or an unhandled exception |
+| `addendum` | `content` | A host observer's note on the turn, apart from the model's text |
+| `tool_call` | `id`, `name`, `arguments` | Once per call, complete (`arguments` is JSON-encoded) |
+| `tool_result` | `id`, `name`, `success`, `result` | When a tool finishes (`id` pairs it with its `tool_call`; `success` is `null` when the outcome is unknown) |
+| `done` | `session_id`, `stop_reason`, `duration_ms`, `tool_calls`, `refused_tool_calls`, `failed_tool_calls`, `usage` | Last line of a turn that ended - also one that stopped short (`stop_reason` is not `completed`, exit code 2 or 3) |
+| `error` | `error`, `error_kind`, `stop_reason`, `session_id` | Last line instead of `done`: a failure, `--timeout` or a cancellation. With no `start` before it when the run could not start (an option the parser refuses, an unknown `-r` id, a provider that cannot be used) |
 
 **`sessions list --output json`** — an array (`[]` if empty), one object per session:
 
@@ -260,36 +228,39 @@ ironhive sessions list --output json
 | `ironhive doctor` | Diagnose configuration and connectivity (`--verbose`, `--fix`) |
 | `ironhive sessions [list\|delete <id>]` | List and manage sessions (`-n/--limit`, default 10; `-o/--output json`) |
 
-Options of the default command (`ironhive` / `ironhive -p`):
+Options of `ironhive`, `ironhive -p` and `ironhive run`:
 
 | Flag | Purpose |
 |------|---------|
+| `-p, --prompt <PROMPT>` | Run this prompt once and exit (`run` also takes it as its argument) |
 | `-m, --model <MODEL>` | Model to use |
 | `--provider <PROVIDER>` | Provider to use |
+| `-o, --output <FORMAT>` | `text` (default), `json`, `jsonl` |
+| `--no-stream` | Text: print the answer when it is complete instead of as it arrives |
 | `--show-tokens` | Show token usage statistics |
 | `--show-thinking` | Show the model's thinking/reasoning content |
-| `--no-stream` | Wait for the complete response instead of streaming |
+| `-c, --continue` / `-r, --resume <ID>` | Continue the most recent session / resume a specific one |
+| `--fork` | Continue in a copy of that session (with `-c` or `-r`) |
 | `--plan` | Start in planning mode (read-only exploration) |
 | `--dry-run` | Show what would be done without executing |
-| `-c, --continue` / `-r, --resume <ID>` | Continue the most recent session / resume a specific one |
-| `--fork` | Fork the resumed session into a new session |
-| `-o, --output <FORMAT>` / `--plain` | `text`, `json`, `jsonl` / no ANSI formatting |
+| `--max-iterations <N>` | Model-call rounds allowed in a turn (overrides `chatBehavior.maximumIterationsPerRequest`) |
+| `--max-output-tokens <N>` | Output tokens per model call (overrides `chatBehavior.maxOutputTokens`) |
+| `--reasoning-effort <LEVEL>` | How much the model reasons per call - `none`, `low`, `medium`, `high`, `extra_high` (overrides `chatBehavior.reasoningEffort`) |
+| `--tool-timeout <SECONDS>` | Longest one tool call may run (overrides `chatBehavior.toolCallTimeoutSeconds`) |
+| `--timeout <SECONDS>` | One run: stop it after this many seconds |
+| `--auto-commit` / `--commit-message <MESSAGE>` | One run: commit its changes / with this message (default: generated from the prompt) |
+| `--no-workspace-config`, `--plugins-file <PATH>`, `--permissions-file <PATH>` | What the working folder may configure ([below](#the-working-folder-as-configuration)) |
 
-`run` takes `-p/--prompt`, `-m/--model`, `--provider`, `--show-tokens`, `--show-thinking`, plus:
+`--output json|jsonl`, `--timeout` or `--auto-commit` without a prompt fails with `A prompt is required.` instead of opening the interactive
+mode. `ironhive` alone takes `--update` (check for updates afterwards); `run` alone takes:
 
 | Flag | Purpose |
 |------|---------|
-| `--json` | Output the result as one JSON document (below); stdout carries nothing else |
-| `--max-iterations <N>` | Model-call rounds allowed in this turn (overrides `chatBehavior.maximumIterationsPerRequest`) |
-| `--max-output-tokens <N>` | Output tokens per model call (overrides `chatBehavior.maxOutputTokens`) |
-| `--reasoning-effort <LEVEL>` | How much the model reasons per call — `none`, `low`, `medium`, `high`, `extra_high` (overrides `chatBehavior.reasoningEffort`) |
-| `--timeout <SECONDS>` | Stop the run after this many seconds |
-| `--server` | Server mode (JSON Lines on stdin/stdout — see [AgentServerRunner](#agentserverrunner--agenthttprunner)) |
+| `--json` | The same as `--output json` |
+| `--server` | Server mode (JSON Lines on stdin/stdout - see [AgentServerRunner](#agentserverrunner--agenthttprunner)) |
 | `--session-id <ID>` | Session ID for server mode |
-| `--auto-commit` | Commit changes after a successful run |
-| `--commit-message <MESSAGE>` | Commit message for `--auto-commit` (default: generated from the prompt) |
 
-For an unattended caller (a script, a scheduler, a benchmark harness) `run` says how the turn ended without anyone
+For an unattended caller (a script, a scheduler, a benchmark harness) a one-shot run says how the turn ended without anyone
 reading the answer:
 
 | Exit code | `stop_reason` | Meaning |
@@ -305,7 +276,8 @@ reading the answer:
   "tool_calls": 12, "refused_tool_calls": 2, "failed_tool_calls": 1,
   "calls": [ { "tool": "read_file", "outcome": "ok", "refusal_kind": null, "arguments": "{\"path\":\"a.txt\"}", "refusal": null },
              { "tool": "read_file", "outcome": "refused", "refusal_kind": "repeated_call", "arguments": "…", "refusal": "…" } ],
-  "thinking": null, "usage": { "input_tokens": 18342, "output_tokens": 1210, "total_tokens": 19552 } }
+  "thinking": null, "usage": { "input_tokens": 18342, "output_tokens": 1210, "total_tokens": 19552 },
+  "session_id": "…", "error": null, "error_kind": null }
 ```
 
 `refused_tool_calls` counts calls the permission rules or a guard refused (the tool did not run, or its result was
@@ -317,8 +289,8 @@ before the cut: the text streamed so far and every call that started, a call tha
 `error` is `null` on a turn that ended. With `stop_reason` `"error"`, `error_kind` says whose failure it was: `"provider"`
 (no response — connection, TLS, a body cut short — a 5xx, 408 or 429, a rate limit or billing refusal, an error sent inside
 the stream; running again later can succeed) or `"run"` (configuration, another 4xx, a context overflow, a defect); it is
-`null` otherwise. A prompt that is missing, or a failure before the command runs, prints only
-`{ "error": "…", "error_kind": "run", "stop_reason": "error", "duration_ms": … }`. A call a local model writes as text (its server's tool
+`null` otherwise. A command line the parser refuses prints only
+`{ "error": "…", "error_kind": "run", "stop_reason": "error", "duration_ms": 0, "session_id": null }`. A call a local model writes as text (its server's tool
 parser missed it — `<tool_call>…</tool_call>` or `<function=…>`) is run like a structured call, through the same guards and
 permission rules, instead of ending the turn. Log output goes to stderr (warnings and above; `IRONHIVE_LOG_LEVEL=Information|Debug|Trace|Error|Critical|None` changes the level). A non-interactive
 run cannot ask for approval, so calls the rules mark `Ask` are refused — allow them in

@@ -6,7 +6,7 @@ using IronHive.Agent.Loop;
 namespace IronHive.Cli.Commands;
 
 /// <summary>
-/// What <c>ironhive run</c> reports about one run, for a caller that is not a person: the <c>--json</c> document and the
+/// What a one-shot run (<c>ironhive run</c>, <c>ironhive -p</c>) reports about one run, for a caller that is not a person: the <c>--json</c> document and the
 /// exit code. Both say whether the turn completed and, if not, why — so a script, a scheduler or a benchmark harness
 /// never has to read the model's prose to tell "done" from "gave up at the step limit".
 /// </summary>
@@ -49,6 +49,8 @@ internal static class RunOutcome
 
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
+    private static readonly JsonSerializerOptions LineOptions = new();
+
     /// <summary>How much of a call's arguments, and of a refusal's message, the <c>calls</c> list keeps.</summary>
     internal const int CallTextLimit = 300;
 
@@ -64,8 +66,8 @@ internal static class RunOutcome
     };
 
     /// <summary>The <c>--json</c> document of a turn that ended.</summary>
-    public static string Json(RunReport report, long durationMs, bool showThinking)
-        => Document(error: null, errorKind: null, ReasonOf(report.StopReason ?? TurnStopReason.Completed), report, durationMs, showThinking);
+    public static string Json(RunReport report, long durationMs, bool showThinking, string? sessionId)
+        => Document(error: null, errorKind: null, ReasonOf(report.StopReason ?? TurnStopReason.Completed), report, durationMs, showThinking, sessionId);
 
     /// <summary>
     /// <see cref="ProviderErrorKind"/> when <paramref name="error"/> (or an exception it wraps) is the provider's failure,
@@ -95,19 +97,50 @@ internal static class RunOutcome
     }
 
     /// <summary>
-    /// The <c>--json</c> document of a turn cut short — by <c>--timeout</c>, the caller or an error — with the work it did
-    /// before it was cut: the text streamed so far and every call that started, a call that never reported back as
-    /// <c>unfinished</c>. Without it a timed-out run is only «it did not finish», and nothing it did can be read.
+    /// The <c>--json</c> document of a run that failed or was cut short - by <c>--timeout</c>, the caller or an error - with
+    /// the work it did before: the text streamed so far and every call that started, a call that never reported back as
+    /// <c>unfinished</c>. Without it a timed-out run is only "it did not finish", and nothing it did can be read.
     /// </summary>
-    public static string CutShortJson(string stopReason, string error, RunReport soFar, long durationMs, bool showThinking)
-        => Document(error, errorKind: null, stopReason, soFar, durationMs, showThinking);
+    public static string FailedJson(
+        string stopReason, string error, string? errorKind, RunReport soFar, long durationMs, bool showThinking, string? sessionId)
+        => Document(error, errorKind, stopReason, soFar, durationMs, showThinking, sessionId);
 
-    /// <summary>The <c>--json</c> document of a turn an error cut short, with its <c>error_kind</c>.</summary>
-    public static string ErrorJson(Exception error, RunReport soFar, long durationMs, bool showThinking)
-        => Document(error.Message, ErrorKindOf(error), ErrorReason, soFar, durationMs, showThinking);
+    /// <summary>One record of the <c>--output jsonl</c> stream.</summary>
+    public static string Line(object record) => JsonSerializer.Serialize(record, LineOptions);
 
-    private static string Document(string? error, string? errorKind, string stopReason, RunReport report, long durationMs, bool showThinking)
+    /// <summary>The last <c>jsonl</c> record of a turn that ended - the document's verdict and counts, without what was streamed.</summary>
+    public static string DoneLine(RunReport report, long durationMs, string? sessionId)
     {
+        var (calls, refused, failed) = CountsOf(report);
+        return Line(new
+        {
+            type = "done",
+            session_id = sessionId,
+            stop_reason = ReasonOf(report.StopReason ?? TurnStopReason.Completed),
+            duration_ms = durationMs,
+            tool_calls = calls,
+            refused_tool_calls = refused,
+            failed_tool_calls = failed,
+            usage = UsageOf(report),
+        });
+    }
+
+    /// <summary>The last <c>jsonl</c> record of a run that failed, was cut short, or did not start.</summary>
+    public static string ErrorLine(string stopReason, string error, string? errorKind, string? sessionId)
+        => Line(new { type = "error", error, error_kind = errorKind, stop_reason = stopReason, session_id = sessionId });
+
+    private static (int Calls, int Refused, int Failed) CountsOf(RunReport report) => (
+        report.ToolCalls.Count,
+        report.ToolCalls.Count(c => c.RefusalKind is not null),
+        report.ToolCalls.Count(c => c.Success == false && c.RefusalKind is null));
+
+    private static object? UsageOf(RunReport report) => report.Usage is { } usage
+        ? new { input_tokens = usage.InputTokens, output_tokens = usage.OutputTokens, total_tokens = usage.TotalTokens }
+        : null;
+
+    private static string Document(string? error, string? errorKind, string stopReason, RunReport report, long durationMs, bool showThinking, string? sessionId)
+    {
+        var (total, refused, failed) = CountsOf(report);
         var unfinished = report.Unfinished ?? [];
         var calls = report.ToolCalls;
         return JsonSerializer.Serialize(new
@@ -117,9 +150,9 @@ internal static class RunOutcome
             content = report.Content,
             stop_reason = stopReason,
             duration_ms = durationMs,
-            tool_calls = calls.Count,
-            refused_tool_calls = calls.Count(c => c.RefusalKind is not null),
-            failed_tool_calls = calls.Count(c => c.Success == false && c.RefusalKind is null),
+            tool_calls = total,
+            refused_tool_calls = refused,
+            failed_tool_calls = failed,
             // In call order, so a reader can see which call a guard refused and what it said — a `tool_terminated` run is
             // otherwise only a count. Arguments are cut to CallTextLimit (a write's content can be the whole file); a tool's
             // own result is left out, a refusal's message kept.
@@ -136,12 +169,8 @@ internal static class RunOutcome
                 content = report.ThinkingContent.Content,
                 token_count = report.ThinkingContent.TokenCount
             } : null,
-            usage = report.Usage is not null ? new
-            {
-                input_tokens = report.Usage.InputTokens,
-                output_tokens = report.Usage.OutputTokens,
-                total_tokens = report.Usage.TotalTokens
-            } : null
+            usage = UsageOf(report),
+            session_id = sessionId,
         }, JsonOptions);
     }
 
