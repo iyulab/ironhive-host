@@ -281,8 +281,10 @@ public sealed class MachineOutputStdoutTests : IDisposable
     [Fact]
     public async Task InputThatNeverEnds_IsBoundedByTheTimeout()
     {
-        using var pipe = new System.IO.Pipes.AnonymousPipeServerStream(System.IO.Pipes.PipeDirection.Out);
-        using var reader = new System.IO.Pipes.AnonymousPipeClientStream(System.IO.Pipes.PipeDirection.In, pipe.ClientSafePipeHandle);
+        // The writing end is declared last so it closes first: that ends the read still waiting on the pipe, and on Linux and macOS
+        // closing the reading end under a waiting read blocks until it ends.
+        using var reader = new System.IO.Pipes.AnonymousPipeServerStream(System.IO.Pipes.PipeDirection.In);
+        using var pipe = new System.IO.Pipes.AnonymousPipeClientStream(System.IO.Pipes.PipeDirection.Out, reader.ClientSafePipeHandle);
         _input = new PromptInput(isRedirected: true, () => reader);
         var (app, _) = Assemble();
 
