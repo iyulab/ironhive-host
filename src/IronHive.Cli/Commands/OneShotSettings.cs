@@ -15,6 +15,10 @@ public abstract class OneShotSettings : CommandSettings
     [Description("Run this prompt once and exit")]
     public string? Prompt { get; init; }
 
+    [CommandOption("--prompt-file <PATH>")]
+    [Description("Read the prompt from this UTF-8 file, or from standard input with '-'. Redirected standard input is read without it when no prompt is given")]
+    public string? PromptFile { get; init; }
+
     [CommandOption("-m|--model <MODEL>")]
     [Description("Model to use (e.g., gpt-4o-mini, llama3.2)")]
     public string? Model { get; init; }
@@ -109,14 +113,18 @@ public abstract class OneShotSettings : CommandSettings
     [Description("Custom commit message (default: auto-generated from prompt)")]
     public string? CommitMessage { get; init; }
 
+    /// <summary>The prompt written on the command line.</summary>
+    internal virtual string? GivenPrompt => Prompt;
+
     /// <summary>The format <c>--output</c> names; text when it is not given.</summary>
     internal OneShotFormat RequestedFormat => OneShotWire.Parse(OutputFormat) ?? OneShotFormat.Text;
 
     /// <summary>
-    /// Whether the command line asks for one run and an exit: it gives a prompt, or an option that only such a run has - which
-    /// then fails for its missing prompt instead of opening the interactive mode a script cannot answer.
+    /// Whether the command line asks for one run and an exit: it gives a prompt (on the command line, in a file or on
+    /// redirected standard input), or an option that only such a run has - which then fails for its missing prompt instead of
+    /// opening the interactive mode a script cannot answer.
     /// </summary>
-    internal bool IsOneShot => Prompt is not null || RequestedFormat != OneShotFormat.Text || TimeoutSeconds is not null || AutoCommit;
+    internal bool IsOneShot(PromptInput input) => input.IsRedirected || GivenPrompt is not null || PromptFile is not null || RequestedFormat != OneShotFormat.Text || TimeoutSeconds is not null || AutoCommit;
 
     public override ValidationResult Validate()
     {
@@ -144,6 +152,11 @@ public abstract class OneShotSettings : CommandSettings
         if (ToolTimeoutSeconds is <= 0)
         {
             return ValidationResult.Error("--tool-timeout must be a positive number of seconds.");
+        }
+
+        if (PromptFile is not null && GivenPrompt is not null)
+        {
+            return ValidationResult.Error("A prompt and --prompt-file are both given; use one.");
         }
 
         if (OutputFormat is not null && OneShotWire.Parse(OutputFormat) is null)

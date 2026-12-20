@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Text;
 using System.Text.Json;
 using AwesomeAssertions;
 using IronHive.Agent.Loop;
@@ -24,6 +25,9 @@ public sealed class MachineOutputStdoutTests : IDisposable
 
     private readonly string _folder = Directory.CreateTempSubdirectory("ironhive-jsonl-").FullName;
     private readonly List<IReadOnlyList<ChatMessage>> _histories = [];
+    private readonly List<string> _prompts = [];
+    // Standard input is a terminal unless a test redirects it.
+    private PromptInput _input = new(isRedirected: false, () => throw new InvalidOperationException("standard input was read"));
     private readonly string _previous = Directory.GetCurrentDirectory();
     private readonly ScopedEnv _env = new(("IRONHIVE_UPDATE_CHECK", "false"));
 
@@ -199,6 +203,124 @@ public sealed class MachineOutputStdoutTests : IDisposable
         Directory.Exists(Path.Combine(_folder, "sessions")).Should().BeFalse();
     }
 
+    private const string Korean = "첫 줄\n두 번째 \"따옴표\" 줄";
+
+    public static TheoryData<string[], byte[]> Encodings()
+    {
+        var data = new TheoryData<string[], byte[]>();
+        foreach (var form in new string[][] { [], ["run"] })
+        {
+            data.Add(form, Encoding.UTF8.GetBytes(Korean + "\r\n"));
+            data.Add(form, [.. Encoding.UTF8.Preamble, .. Encoding.UTF8.GetBytes(Korean)]);
+            data.Add(form, [.. Encoding.Unicode.Preamble, .. Encoding.Unicode.GetBytes(Korean)]);
+        }
+
+        return data;
+    }
+
+    // Redirected standard input is the prompt when nothing else gives one - as text, whatever the console's code page is.
+    [Theory]
+    [MemberData(nameof(Encodings))]
+    public async Task RedirectedInput_IsThePrompt(string[] form, byte[] bytes)
+    {
+        _input = new PromptInput(isRedirected: true, () => new MemoryStream(bytes));
+        var (app, _) = Assemble();
+
+        var run = await RunAsync(app, form);
+
+        run.Exit.Should().Be(0);
+        _prompts.Should().Equal(Korean);
+    }
+
+    [Theory]
+    [MemberData(nameof(Encodings))]
+    public async Task APromptFile_IsThePrompt(string[] form, byte[] bytes)
+    {
+        var path = Path.Combine(_folder, "prompt.txt");
+        await File.WriteAllBytesAsync(path, bytes, Ct);
+        var (app, _) = Assemble();
+
+        var run = await RunAsync(app, [.. form, "--prompt-file", path]);
+
+        run.Exit.Should().Be(0);
+        _prompts.Should().Equal(Korean);
+    }
+
+    [Fact]
+    public async Task APromptFileDash_IsStandardInput()
+    {
+        _input = new PromptInput(isRedirected: false, () => new MemoryStream(Encoding.UTF8.GetBytes("typed")));
+        var (app, _) = Assemble();
+
+        await RunAsync(app, ["--prompt-file", "-"]);
+
+        _prompts.Should().Equal("typed");
+    }
+
+    // A caller that leaves the pipe of its child open must not hang a run that has its prompt: the input is not read.
+    [Theory]
+    [MemberData(nameof(BothForms))]
+    public async Task APromptOnTheCommandLine_LeavesRedirectedInputUnread(string[] form)
+    {
+        _input = new PromptInput(isRedirected: true, () => throw new InvalidOperationException("standard input was read"));
+        var (app, _) = Assemble();
+
+        var run = await RunAsync(app, form);
+
+        run.Exit.Should().Be(0);
+        _prompts.Should().Equal("hi");
+    }
+
+    [Fact]
+    public async Task InputThatNeverEnds_IsBoundedByTheTimeout()
+    {
+        using var pipe = new System.IO.Pipes.AnonymousPipeServerStream(System.IO.Pipes.PipeDirection.Out);
+        using var reader = new System.IO.Pipes.AnonymousPipeClientStream(System.IO.Pipes.PipeDirection.In, pipe.ClientSafePipeHandle);
+        _input = new PromptInput(isRedirected: true, () => reader);
+        var (app, _) = Assemble();
+
+        var run = await RunAsync(app, ["run", "--timeout", "1", "-o", "jsonl"]);
+
+        run.Exit.Should().Be(2);
+        JsonElement.Parse(run.Out).GetProperty("stop_reason").GetString().Should().Be("timeout");
+    }
+
+    public static TheoryData<byte[], string> UnusableInput() => new()
+    {
+        { [], "standard input is empty" },
+        { "\r\n"u8.ToArray(), "standard input is empty" },
+        { [0xC3, 0x28, 0xB0], "not UTF-8" },
+    };
+
+    [Theory]
+    [MemberData(nameof(UnusableInput))]
+    public async Task UnusableInput_IsTheErrorRecord(byte[] bytes, string error)
+    {
+        _input = new PromptInput(isRedirected: true, () => new MemoryStream(bytes));
+        var (app, _) = Assemble();
+
+        var run = await RunAsync(app, ["run", "-o", "jsonl"]);
+
+        run.Exit.Should().Be(1);
+        JsonElement.Parse(run.Out).GetProperty("error").GetString().Should().Contain(error);
+        _prompts.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("-p", "hi", "--prompt-file", "x.txt")]
+    [InlineData("run", "hi", "-p", "again")]
+    [InlineData("--prompt-file", "missing.txt")]
+    public async Task APromptGivenTwice_OrAMissingFile_IsRefused(params string[] args)
+    {
+        var (app, _) = Assemble();
+
+        var run = await RunAsync(app, args);
+
+        run.Exit.Should().Be(1);
+        run.Err.Should().Contain("prompt");
+        _prompts.Should().BeEmpty();
+    }
+
     // A failure mid-turn ends the stream with the error record, not with a done.
     [Fact]
     public async Task UnderJsonl_AFailedTurn_EndsWithTheErrorRecord()
@@ -239,7 +361,7 @@ public sealed class MachineOutputStdoutTests : IDisposable
             .Returns(_ =>
             {
                 var loop = Substitute.For<IAgentLoop>();
-                loop.RunStreamingAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+                loop.RunStreamingAsync(Arg.Do<string>(_prompts.Add), Arg.Any<CancellationToken>())
                     .Returns(c => Answer(stop, fail, c.ArgAt<CancellationToken>(1)));
                 loop.InitializeHistoryAsync(Arg.Do<IReadOnlyList<ChatMessage>>(_histories.Add), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
                 return Task.FromResult(loop);
@@ -249,6 +371,7 @@ public sealed class MachineOutputStdoutTests : IDisposable
         services.AddIronHiveServices();
         services.AddSingleton(factory);
         services.AddSingleton<ISessionManager>(sessions);
+        services.AddSingleton(_input);
         services.AddSingleton<IHostAgentLoopFactory>(new HostFactory(factory));
         return (services, sessions);
     }
@@ -316,7 +439,7 @@ public sealed class MachineOutputStdoutTests : IDisposable
                 Ansi = Spectre.Console.AnsiSupport.No,
                 Out = new Spectre.Console.AnsiConsoleOutput(o),
             });
-            var exit = await app.RunAsync(args, Ct);
+            var exit = await app.RunAsync(PromptArguments.Normalize(args), Ct);
             return (exit, o.ToString(), e.ToString());
         }
         finally

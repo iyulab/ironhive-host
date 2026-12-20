@@ -31,7 +31,6 @@ ironhive sessions list --output json
 
 | ID | 설명 | 우선순위 |
 |----|------|----------|
-| CLI-G6 | stdin에서 프롬프트 읽기 (`-p -`) | Low |
 | CLI-G7 | 종료 코드 문서화 | Low |
 
 ## 실행 방법

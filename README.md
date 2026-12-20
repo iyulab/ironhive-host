@@ -131,6 +131,9 @@ ironhive
 # Single command
 ironhive -p "Write a README for this project"
 
+# The prompt from a file or a pipe (UTF-8)
+ironhive < task.md
+
 # JSON output (for programmatic use)
 ironhive -p "Hello" --output json
 
@@ -233,6 +236,7 @@ Options of `ironhive`, `ironhive -p` and `ironhive run`:
 | Flag | Purpose |
 |------|---------|
 | `-p, --prompt <PROMPT>` | Run this prompt once and exit (`run` also takes it as its argument) |
+| `--prompt-file <PATH>` | Read the prompt from a file, or from standard input with `-` |
 | `-m, --model <MODEL>` | Model to use |
 | `--provider <PROVIDER>` | Provider to use |
 | `-o, --output <FORMAT>` | `text` (default), `json`, `jsonl` |
@@ -251,6 +255,11 @@ Options of `ironhive`, `ironhive -p` and `ironhive run`:
 | `--timeout <SECONDS>` | One run: stop it after this many seconds |
 | `--auto-commit` / `--commit-message <MESSAGE>` | One run: commit its changes / with this message (default: generated from the prompt) |
 | `--no-workspace-config`, `--plugins-file <PATH>`, `--permissions-file <PATH>` | What the working folder may configure ([below](#the-working-folder-as-configuration)) |
+
+A prompt that is long, has quotes or line breaks, or comes from another program does not have to go through the command line: redirected
+standard input is the prompt when no other is given (`ironhive run -o jsonl < task.md`, or write to the child's stdin and close it). It is
+read as UTF-8 whatever the console's code page is (a byte order mark is honoured), and is not read at all when the command line gives the
+prompt. Empty input or bytes that are not UTF-8 fail the run. To open the interactive mode, start `ironhive` from a terminal.
 
 `--output json|jsonl`, `--timeout` or `--auto-commit` without a prompt fails with `A prompt is required.` instead of opening the interactive
 mode. `ironhive` alone takes `--update` (check for updates afterwards); `run` alone takes:

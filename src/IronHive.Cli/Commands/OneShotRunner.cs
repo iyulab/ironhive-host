@@ -21,7 +21,7 @@ internal sealed class OneShotRunner(
     WorkspaceConfigPolicy workspace)
 {
     public async Task<int> RunAsync(
-        OneShotSettings settings, OneShotFormat format, string? prompt, TextWriter stdout, TextWriter stderr, CancellationToken cancellationToken)
+        OneShotSettings settings, OneShotFormat format, PromptInput input, TextWriter stdout, TextWriter stderr, CancellationToken cancellationToken)
     {
         var output = OneShotOutput.Create(format, settings, stdout, stderr);
         using var timeout = settings.TimeoutSeconds is { } seconds ? new CancellationTokenSource(TimeSpan.FromSeconds(seconds)) : null;
@@ -35,6 +35,7 @@ internal sealed class OneShotRunner(
         // is reported like any other failure, in the format the caller reads.
         try
         {
+            var prompt = await input.ReadAsync(settings, linked.Token);
             if (string.IsNullOrWhiteSpace(prompt))
             {
                 throw new InvalidOperationException("A prompt is required.");

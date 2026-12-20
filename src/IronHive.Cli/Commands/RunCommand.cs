@@ -29,6 +29,7 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
     private readonly IErrorRecoveryService? _errorRecovery;
     private readonly IronHive.Agent.Mode.IToolCallPolicy? _toolCallPolicy;
     private readonly WorkspaceConfigPolicy _workspace;
+    private readonly PromptInput _input;
     private readonly IronHive.Agent.Mode.IModeManager? _modeManager;
 
     public RunCommand(
@@ -40,8 +41,10 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
         IErrorRecoveryService? errorRecovery = null,
         IronHive.Agent.Mode.IToolCallPolicy? toolCallPolicy = null,
         WorkspaceConfigPolicy? workspace = null,
-        IronHive.Agent.Mode.IModeManager? modeManager = null)
+        IronHive.Agent.Mode.IModeManager? modeManager = null,
+        PromptInput? input = null)
     {
+        _input = input ?? PromptInput.Process;
         _modeManager = modeManager;
         _workspace = workspace ?? WorkspaceConfigPolicy.ReadWorkingFolder;
         _toolCallPolicy = toolCallPolicy;
@@ -67,7 +70,7 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
         [Description("Run in server mode (JSON Lines stdin/stdout)")]
         public bool Server { get; init; }
 
-        public string? GetPrompt() => PromptArg ?? Prompt;
+        internal override string? GivenPrompt => PromptArg ?? Prompt;
 
         internal OneShotFormat Format => Json ? OneShotFormat.Json : RequestedFormat;
 
@@ -78,9 +81,14 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
                 return ValidationResult.Error("--json and --output name different formats.");
             }
 
-            if (Server && (OutputFormat is not null || Continue || ResumeSessionId is not null || Fork || PlanMode || DryRun))
+            if (PromptArg is not null && Prompt is not null)
             {
-                return ValidationResult.Error("--output, --continue, --resume, --fork, --plan and --dry-run do not apply to --server.");
+                return ValidationResult.Error("The prompt is given twice: as the argument and with --prompt.");
+            }
+
+            if (Server && (PromptFile is not null || OutputFormat is not null || Continue || ResumeSessionId is not null || Fork || PlanMode || DryRun))
+            {
+                return ValidationResult.Error("--prompt-file, --output, --continue, --resume, --fork, --plan and --dry-run do not apply to --server.");
             }
 
             return base.Validate();
@@ -97,7 +105,7 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
 
     internal Task<int> RunOnceAsync(Settings settings, TextWriter stdout, CancellationToken cancellationToken)
         => new OneShotRunner(_factory, _sessionManager, _modeManager, _config, _workspace)
-            .RunAsync(settings, settings.Format, settings.GetPrompt(), stdout, Console.Error, cancellationToken);
+            .RunAsync(settings, settings.Format, _input, stdout, Console.Error, cancellationToken);
 
     internal async Task<int> RunServerModeAsync(Settings settings, CancellationToken ct, TextWriter? startFailureStdout = null, TextWriter? startFailureStderr = null)
     {

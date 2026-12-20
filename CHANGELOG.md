@@ -11,6 +11,10 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
 - **`--session-id <ID>` works for a one-shot run (`-p`, `run`) and the interactive mode: it continues the session with that id, history
   included, or starts one under it.** A host that keeps its own ids sends the same command every turn. Until now only `run --server` read
   it, and a one-shot `run` ignored it.
+- **A prompt can come from a file or standard input: `--prompt-file <path|->`, or redirected stdin when no prompt is given.** Read as
+  UTF-8 whatever the console's code page is, without the command line's length limit or quoting. **Breaking (by observation):** `ironhive`
+  with redirected stdin and no prompt now runs the input as one prompt instead of opening the interactive mode on it, and a prompt given
+  twice (`run "a" -p "b"`) is refused.
 
 ### Changed
 - **Breaking (by observation): an option no command declares is refused with exit code 1.** It used to be dropped and the command ran

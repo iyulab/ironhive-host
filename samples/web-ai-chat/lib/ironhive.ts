@@ -245,11 +245,9 @@ export class IronHiveCli extends EventEmitter {
  * Remaining Gaps (after CLI-G1, G2, G3 implementation):
  *
  * Gap CLI-G4: Session ID in response - Now included in JSON output
- * Gap CLI-G6: stdin prompt support - For long prompts
  * Gap CLI-G7: Exit codes documentation - For error handling
  */
 export const REMAINING_GAPS = [
   { id: 'CLI-G4', description: 'Session ID now included via --output json', status: 'resolved' },
-  { id: 'CLI-G6', description: 'Read prompt from stdin (--prompt -)', priority: 'low' },
   { id: 'CLI-G7', description: 'Documented exit codes for errors', priority: 'low' },
 ];

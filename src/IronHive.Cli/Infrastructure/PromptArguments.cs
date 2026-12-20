@@ -27,6 +27,14 @@ internal static class PromptArguments
                 continue;
             }
 
+            // The parser reads a lone "-" as an option without a name.
+            if (args[i] == "--prompt-file" && i + 1 < args.Length && args[i + 1] == "-")
+            {
+                result.Add("--prompt-file=-");
+                i++;
+                continue;
+            }
+
             result.Add(args[i]);
         }
 

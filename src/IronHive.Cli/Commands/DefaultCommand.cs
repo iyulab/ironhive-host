@@ -23,6 +23,7 @@ public class DefaultCommand : AsyncCommand<DefaultCommand.Settings>
     private readonly ISessionManager _sessionManager;
     private readonly IronHiveConfig _config;
     private readonly WorkspaceConfigPolicy _workspace;
+    private readonly PromptInput _input;
     private SessionTurnRecorder? _recorder;
 
     // Where the update notice goes: stdout of a one-shot run carries only its record, so the notice goes to stderr there.
@@ -35,8 +36,10 @@ public class DefaultCommand : AsyncCommand<DefaultCommand.Settings>
         IUpdateService updateService,
         ISessionManager sessionManager,
         IronHiveConfig config,
-        WorkspaceConfigPolicy? workspace = null)
+        WorkspaceConfigPolicy? workspace = null,
+        PromptInput? input = null)
     {
+        _input = input ?? PromptInput.Process;
         _workspace = workspace ?? WorkspaceConfigPolicy.ReadWorkingFolder;
         _factory = factory;
         _usageTracker = usageTracker;
@@ -62,20 +65,21 @@ public class DefaultCommand : AsyncCommand<DefaultCommand.Settings>
             UpdateChecker.StartBackgroundCheck(_updateService, _config.Update);
         }
 
-        _notices = settings.IsOneShot
+        var oneShot = settings.IsOneShot(_input);
+        _notices = oneShot
             ? AnsiConsole.Create(new AnsiConsoleSettings { Ansi = AnsiSupport.No, ColorSystem = ColorSystemSupport.NoColors, Out = new AnsiConsoleOutput(Console.Error) })
             : AnsiConsole.Console;
 
         try
         {
-            if (!settings.IsOneShot)
+            if (!oneShot)
             {
                 return await RunInteractiveSessionAsync(settings, cancellationToken);
             }
 
             using var interrupt = new ConsoleInterrupt(cancellationToken);
             return await new OneShotRunner(_factory, _sessionManager, _modeManager, _config, _workspace)
-                .RunAsync(settings, settings.RequestedFormat, settings.Prompt, Console.Out, Console.Error, interrupt.Token);
+                .RunAsync(settings, settings.RequestedFormat, _input, Console.Out, Console.Error, interrupt.Token);
         }
         finally
         {
