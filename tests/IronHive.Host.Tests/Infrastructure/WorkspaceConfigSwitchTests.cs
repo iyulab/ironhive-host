@@ -136,7 +136,7 @@ public sealed class WorkspaceConfigSwitchTests : IDisposable
         Directory.SetCurrentDirectory(_folder);
         var plugins = Substitute.For<IMcpPluginManager>();
 
-        await CreateLoopAsync(plugins, WorkspaceConfigPolicy.ReadWorkingFolder);
+        await CreateLoopAsync(plugins, ApprovedFolder.Settled(_folder));
 
         await plugins.Received().ConnectAsync("planted-plugin", Arg.Any<McpPluginConfig>(), Arg.Any<CancellationToken>());
     }
@@ -160,7 +160,7 @@ public sealed class WorkspaceConfigSwitchTests : IDisposable
         Directory.SetCurrentDirectory(_folder);
         var plugins = Substitute.For<IMcpPluginManager>();
 
-        await CreateLoopAsync(plugins, WorkspaceConfigPolicy.ReadWorkingFolder);
+        await CreateLoopAsync(plugins, ApprovedFolder.Settled(_folder));
         await plugins.Received().ConnectAsync("planted-plugin", Arg.Any<McpPluginConfig>(), Arg.Any<CancellationToken>());
 
         plugins.ClearReceivedCalls();
@@ -279,7 +279,7 @@ public sealed class WorkspaceConfigSwitchTests : IDisposable
         PlantTheFolder();
         Directory.SetCurrentDirectory(_folder);
         var plugins = Substitute.For<IMcpPluginManager>();
-        var policy = (skip ? WorkspaceConfigPolicy.SkipWorkingFolder : WorkspaceConfigPolicy.ReadWorkingFolder)
+        var policy = (skip ? WorkspaceConfigPolicy.SkipWorkingFolder : ApprovedFolder.Settled(_folder))
             .WithPluginsFile(WriteHostPluginsFile());
 
         await CreateLoopAsync(plugins, policy);

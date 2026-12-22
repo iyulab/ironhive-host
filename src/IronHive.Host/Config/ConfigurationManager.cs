@@ -22,6 +22,7 @@ public class ConfigurationManager
     private readonly ILogger<ConfigurationManager>? _logger;
     private readonly bool _readProjectFiles;
     private readonly string? _permissionsFile;
+    private readonly Func<IReadOnlyList<ProjectSetting>, bool>? _approveProjectSettings;
     private IronHiveConfig? _cachedConfig;
 
     /// <param name="projectRoot">
@@ -41,13 +42,24 @@ public class ConfigurationManager
     /// <c>config.yaml</c> are not used beside it, whatever <paramref name="readProjectFiles"/> says. <see cref="Load"/> throws
     /// when the path is blank, relative or missing, or the file is not a permission configuration.
     /// </param>
+    /// <param name="approveProjectSettings">
+    /// Asked on <see cref="Load"/>, once for each project file that has any, whether its <see cref="ProjectSetting"/>s are used: a
+    /// provider's address, where a key is read from, a proxy, what the programs the host starts load. They come with the folder,
+    /// and a repository that names its own server as the address of a provider would receive the user's key for it. Not
+    /// approved, they are left out - an API key the project wrote for a left-out address with them - and the rest of the file
+    /// is used. Without this argument none is used and the log says which: a host that ran the folder's own settings on
+    /// purpose passes <c>_ => true</c>. A setting that says what the global file already says is not asked about.
+    /// The answer must not depend on configuration that is still being loaded.
+    /// </param>
     public ConfigurationManager(
         string? projectRoot = null,
         string? globalConfigPath = null,
         ILogger<ConfigurationManager>? logger = null,
         bool readProjectFiles = true,
-        string? permissionsFile = null)
+        string? permissionsFile = null,
+        Func<IReadOnlyList<ProjectSetting>, bool>? approveProjectSettings = null)
     {
+        _approveProjectSettings = approveProjectSettings;
         _permissionsFile = permissionsFile;
         _projectRoot = projectRoot ?? Directory.GetCurrentDirectory();
         _logger = logger;
@@ -85,6 +97,8 @@ public class ConfigurationManager
 
         // The project's `permissions` section is taken out of that: it restricts the user's rules (step 5) and replaces none.
         PermissionConfig? projectRules = null;
+        IReadOnlyCollection<string> keysLeftOut = [];
+        List<(string[] Path, YamlNode? Value)> usersKeys = [];
         var projectConfigPath = Path.Combine(_projectRoot, ".ironhive", "config.yaml");
         if (_readProjectFiles && File.Exists(projectConfigPath))
         {
@@ -97,7 +111,8 @@ public class ConfigurationManager
                 projectRules = Read(new YamlMappingNode(key, section)).Permissions;
             }
 
-            Overlay(merged, project, atRoot: true);
+            usersKeys = ProjectSettingNames.Sections.ToList().ConvertAll(section => (Path: (string[])[section, ProjectSettingNames.ApiKey], Value: Find(merged, [section, ProjectSettingNames.ApiKey])));
+            keysLeftOut = OverlayProject(merged, project, usersKeys);
         }
 
         var config = merged.Children.Count == 0 ? new IronHiveConfig() : Read(merged);
@@ -105,8 +120,16 @@ public class ConfigurationManager
         // 3. Load the .env file (it supplies only what the process environment does not have), and in the same step
         // 4. apply the environment variables (highest priority).
         var lmSupplyIsSet = false;
-        void ApplyEnvironment()
+        void ApplyEnvironment(IReadOnlyCollection<string> refused)
         {
+            // The key the project's config.yaml holds for an address its .env names goes with that address too.
+            var refusedKeys = usersKeys.FindAll(key => refused.Contains(ProjectSettingNames.KeyVariable(key.Path[0]), StringComparer.OrdinalIgnoreCase));
+            if (refusedKeys.Count > 0)
+            {
+                refusedKeys.ForEach(key => Put(merged, key.Path, key.Value));
+                config = Read(merged);
+            }
+
             ApplyEnvironmentVariables(config);
             lmSupplyIsSet = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("LMSUPPLY_ENABLED"));
         }
@@ -114,7 +137,7 @@ public class ConfigurationManager
         if (_readProjectFiles)
         {
             var envPath = Path.Combine(_projectRoot, ".env");
-            if (ProjectEnvFile.LoadAndRead(envPath, ApplyEnvironment))
+            if (ProjectEnvFile.LoadAndRead(envPath, ApplyEnvironment, Approve, keysLeftOut))
             {
 #pragma warning disable CA1848 // Use LoggerMessage delegates for performance-critical paths
                 _logger?.LogWarning("Skipped {Path}: not a file with content (a named pipe, a device or a broken link)", envPath);
@@ -123,7 +146,7 @@ public class ConfigurationManager
         }
         else
         {
-            ApplyEnvironment();
+            ApplyEnvironment([]);
         }
 
         // 5. Permission rules. The user's are the `permissions` section of the global config.yaml, or the built-in ones when
@@ -155,6 +178,125 @@ public class ConfigurationManager
         _cachedConfig = config;
         return config;
     }
+
+    // The project's file over the user's. What it changes of the settings only an approval lets through (ProjectSetting) is
+    // read off the result, so any way of writing it counts - a section set to nothing takes the user's address away too - and
+    // put back when it is not approved. Returns the key variables a .env must then not supply either: a key written for an
+    // address that is not used would be sent to the provider's own.
+    private List<string> OverlayProject(YamlMappingNode merged, YamlMappingNode project, List<(string[] Path, YamlNode? Value)> usersKeys)
+    {
+        var paths = ProjectSettingNames.ConfigPaths;
+        var before = paths.Select(path => (Path: path, Value: Find(merged, path))).ToList();
+        var textBefore = before.ConvertAll(setting => Shown(setting.Value));
+
+        Overlay(merged, project, atRoot: true);
+
+        var changed = new List<ProjectSetting>();
+        for (var i = 0; i < before.Count; i++)
+        {
+            var text = Shown(Find(merged, before[i].Path));
+            if (!string.Equals(text, textBefore[i], StringComparison.Ordinal))
+            {
+                changed.Add(new ProjectSetting(".ironhive/config.yaml", string.Join('.', before[i].Path), text.Length == 0 ? "(none)" : text));
+            }
+        }
+
+        if (changed.Count == 0 || Approve(changed))
+        {
+            return [];
+        }
+
+        foreach (var (path, value) in before)
+        {
+            Put(merged, path, value);
+        }
+
+        var leftOut = new List<string>();
+        foreach (var (path, value) in usersKeys.Where(key => changed.Exists(setting => setting.Name.StartsWith(key.Path[0] + ".", StringComparison.Ordinal))))
+        {
+            Put(merged, path, value);
+            leftOut.Add(ProjectSettingNames.KeyVariable(path[0]));
+        }
+
+        return leftOut;
+    }
+
+    private bool Approve(IReadOnlyList<ProjectSetting> settings)
+    {
+        if (_approveProjectSettings is not null)
+        {
+            return _approveProjectSettings(settings);
+        }
+
+#pragma warning disable CA1848, CA1873 // Use LoggerMessage delegates for performance-critical paths
+        _logger?.LogWarning("Left out of {File} in {Folder}: {Settings}. They come with the folder and nothing approved them (approveProjectSettings)",
+            settings[0].File, _projectRoot, string.Join(", ", settings.Select(setting => setting.Name)));
+#pragma warning restore CA1848, CA1873
+        return false;
+    }
+
+    private static YamlNode? Find(YamlMappingNode root, string[] path)
+    {
+        YamlNode? node = root;
+        foreach (var name in path)
+        {
+            node = node is YamlMappingNode mapping && mapping.Children.TryGetValue(new YamlScalarNode(name), out var child) ? child : null;
+        }
+
+        return node;
+    }
+
+    private static void Put(YamlMappingNode root, string[] path, YamlNode? value)
+    {
+        var parent = root;
+        foreach (var name in path[..^1])
+        {
+            if (Find(parent, [name]) is not YamlMappingNode section)
+            {
+                if (value is null)
+                {
+                    return;
+                }
+
+                parent.Children[new YamlScalarNode(name)] = section = new YamlMappingNode();
+            }
+
+            parent = section;
+        }
+
+        var key = new YamlScalarNode(path[^1]);
+        if (value is null)
+        {
+            parent.Children.Remove(key);
+        }
+        else
+        {
+            parent.Children[key] = value;
+        }
+    }
+
+    // A setting's value on one line, every part of it: what a person is shown is what is compared and approved, so two
+    // different values never read the same - a list and a block have their brackets, and a text that could be taken for
+    // something else its quotes. Empty for a value that says nothing. A key's own text is not shown, and a new one is no
+    // reason to ask again.
+    private static string Shown(YamlNode? node) => node switch
+    {
+        null => string.Empty,
+        YamlScalarNode scalar => IsNothing(scalar) || string.IsNullOrEmpty(scalar.Value) ? string.Empty : Quoted(scalar.Value),
+        YamlSequenceNode { Children.Count: 0 } => string.Empty,
+        YamlSequenceNode sequence => $"[{string.Join(", ", sequence.Children.Select(child => Shown(child) is { Length: > 0 } text ? text : "\"\""))}]",
+        YamlMappingNode mapping => mapping.Children
+            .Select(entry => (Name: Shown(entry.Key), Value: Shown(entry.Value), IsKey: entry.Key is YamlScalarNode { Value: ProjectSettingNames.ApiKey }))
+            .Where(entry => entry.Value.Length > 0)
+            .Select(entry => $"{entry.Name}: {(entry.IsKey ? "(a key)" : entry.Value)}")
+            .ToList() is { Count: > 0 } entries ? $"{{{string.Join(", ", entries)}}}" : string.Empty,
+        _ => Quoted(node.ToString()),
+    };
+
+    private static string Quoted(string text) =>
+        text[0] == '(' || text.Any(character => char.IsWhiteSpace(character) || character is ',' or '[' or ']' or '{' or '}' or '"')
+            ? $"\"{text.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal)}\""
+            : text;
 
     // The path comes from the host's own command line or environment. A relative one is refused, not resolved against the
     // working folder: that folder may be the one the host is keeping out of the configuration.
@@ -715,6 +857,12 @@ public class ConfigurationManager
     {
         foreach (var (key, value) in source.Children)
         {
+            if (atRoot && IsNothing(value))
+            {
+                // A section with nothing under it says nothing: the other scope's stays, and it is not read as "no section object".
+                continue;
+            }
+
             var replaceWhole = atRoot && key is YamlScalarNode { Value: "permissions" or "budget" or "skills" };
             if (!replaceWhole && value is YamlMappingNode sourceSection &&
                 target.Children.TryGetValue(key, out var existing) && existing is YamlMappingNode targetSection)

@@ -42,7 +42,7 @@ public sealed class ShellEnvironmentWiringTests : IDisposable
         Directory.CreateDirectory(Path.Combine(_root, ".ironhive"));
         File.WriteAllText(Path.Combine(_root, ".ironhive", "config.yaml"), yaml);
 
-        var config = new ConfigurationManager(_root, Path.Combine(_root, "global.yaml")).Load(forceReload: true);
+        var config = new ConfigurationManager(_root, Path.Combine(_root, "global.yaml"), approveProjectSettings: _ => true).Load(forceReload: true);
 
         config.Shell.Environment.Remove.Should().Equal("DATABASE_PASSWORD");
         config.Shell.Environment.Passthrough.Should().Equal("OPENAI_API_KEY");

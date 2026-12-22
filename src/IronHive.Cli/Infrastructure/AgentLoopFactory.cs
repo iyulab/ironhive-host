@@ -456,7 +456,8 @@ public sealed partial class AgentLoopFactory : IHostAgentLoopFactory
             var hostConfig = _workspace.PluginsFile is { } hostFile ? ReadHostPluginsFile(hostFile) : null;
             try
             {
-                var config = hostConfig ?? McpPluginsConfigLoader.LoadFromDefault();
+                // The folder's own file is used as far as a person approved it (WorkspaceTrust).
+                var config = hostConfig ?? _workspace.ReadPlugins() ?? new McpPluginsConfig();
                 foreach (var issue in config.Issues)
                 {
                     if (issue.Kind == McpConfigIssueKind.Refused)

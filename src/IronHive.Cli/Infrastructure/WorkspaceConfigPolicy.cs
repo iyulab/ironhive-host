@@ -1,3 +1,4 @@
+using IronHive.Agent.Mcp;
 using IronHive.Agent.Permissions;
 
 namespace IronHive.Cli.Infrastructure;
@@ -8,7 +9,7 @@ namespace IronHive.Cli.Infrastructure;
 /// <remarks>
 /// <para>
 /// The working folder is what the agent edits, and its content can arrive from outside (an upload, a checkout, a restore).
-/// By default the host lets that content configure the engine: <c>.ironhive/config.yaml</c>, <c>.env</c>,
+/// By default the host lets that content configure the engine, after asking about its addresses and programs (<see cref="WorkspaceTrust"/>): <c>.ironhive/config.yaml</c>, <c>.env</c>,
 /// <c>.ironhive/permissions.*</c>, <c>.ironhive/plugins.*</c> and a <c>plugins.*</c> file at the folder root (an entry there
 /// names a program to start). A host that runs the agent in such a folder starts it with <c>--no-workspace-config</c> or
 /// <c>IRONHIVE_NO_WORKSPACE_CONFIG=1</c>: none of those files is opened, a relative <c>skills.roots</c> entry or
@@ -41,18 +42,37 @@ public sealed class WorkspaceConfigPolicy
     /// <summary>The environment variable with the same meaning as <see cref="PermissionsFileOptionName"/>, for every command.</summary>
     public const string PermissionsFileEnvironmentVariable = "IRONHIVE_PERMISSIONS_FILE";
 
-    private WorkspaceConfigPolicy(bool skipsWorkingFolder, string? pluginsFile = null, string? permissionsFile = null)
+    private WorkspaceConfigPolicy(bool skipsWorkingFolder, string? pluginsFile = null, string? permissionsFile = null, WorkspaceTrust? trust = null)
     {
+        Trust = trust;
         SkipsWorkingFolder = skipsWorkingFolder;
         PluginsFile = pluginsFile;
         PermissionsFile = permissionsFile;
     }
 
-    /// <summary>The default: the working folder configures the run, as it always has.</summary>
+    /// <summary>The default: the working folder configures the run, except for what only <see cref="Trust"/> lets through.</summary>
     public static WorkspaceConfigPolicy ReadWorkingFolder { get; } = new(false);
 
     /// <summary>The working folder is not read as configuration.</summary>
     public static WorkspaceConfigPolicy SkipWorkingFolder { get; } = new(true);
+
+    /// <summary>
+    /// The approval of what the folder may not decide by itself: provider addresses, key sources, proxies, what started programs
+    /// load, and its MCP servers. Null approves none of it.
+    /// </summary>
+    public WorkspaceTrust? Trust { get; }
+
+    /// <summary>The same policy with <paramref name="trust"/> as the approval of the folder's addresses and programs.</summary>
+    public WorkspaceConfigPolicy WithTrust(WorkspaceTrust? trust) => new(SkipsWorkingFolder, PluginsFile, PermissionsFile, trust);
+
+    /// <summary>
+    /// The MCP plugins this run connects: the file the host named, otherwise the folder's as far as it is read and approved.
+    /// Null when the run reads none. A host file that cannot be read throws.
+    /// </summary>
+    internal McpPluginsConfig? ReadPlugins() =>
+        PluginsFile is { } hostFile ? AgentLoopFactory.ReadHostPluginsFile(hostFile)
+        : SkipsWorkingFolder ? null
+        : Trust?.ReadPlugins();
 
     /// <summary>True when no configuration is read from the working folder.</summary>
     public bool SkipsWorkingFolder { get; }
@@ -69,7 +89,7 @@ public sealed class WorkspaceConfigPolicy
     /// kept as given, so that the load refuses it - a host that wrote the option meant to supply plugins.
     /// </summary>
     public WorkspaceConfigPolicy WithPluginsFile(string? pluginsFile) =>
-        pluginsFile is null && PluginsFile is null ? this : new(SkipsWorkingFolder, pluginsFile, PermissionsFile);
+        pluginsFile is null && PluginsFile is null ? this : new(SkipsWorkingFolder, pluginsFile, PermissionsFile, Trust);
 
     /// <summary>
     /// The permission file the host named, as written; null when it named none. When set it is the only source of the run's
@@ -85,7 +105,7 @@ public sealed class WorkspaceConfigPolicy
     /// is kept as given, so that the load refuses it.
     /// </summary>
     public WorkspaceConfigPolicy WithPermissionsFile(string? permissionsFile) =>
-        permissionsFile is null && PermissionsFile is null ? this : new(SkipsWorkingFolder, PluginsFile, permissionsFile);
+        permissionsFile is null && PermissionsFile is null ? this : new(SkipsWorkingFolder, PluginsFile, permissionsFile, Trust);
 
     /// <summary>
     /// Decides from the command-line tokens and the value of <see cref="EnvironmentVariable"/>. The option counts only

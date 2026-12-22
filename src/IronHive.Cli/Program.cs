@@ -1,6 +1,8 @@
 using System.Reflection;
 using IronHive.Cli.Commands;
 using IronHive.Cli.Infrastructure;
+using IronHive.Cli.Services;
+using IronHive.Host.Config;
 using Microsoft.Extensions.DependencyInjection;
 using Spectre.Console.Cli;
 
@@ -17,12 +19,21 @@ using var tracing = OtlpTracing.StartFromEnvironment(
 try
 {
     var services = new ServiceCollection();
+    // A cloned folder's own addresses and programs are used when the person at the terminal approves them.
+    var folder = Directory.GetCurrentDirectory();
+    var trust = new WorkspaceTrust(
+        folder,
+        IronHiveHome.Resolve(),
+        WorkspaceTrust.ModeFor(args, atTerminal: !Console.IsInputRedirected && !Console.IsOutputRedirected),
+        requests => WorkspaceTrustPrompt.Ask(folder, requests),
+        Console.Error);
     // Whether the working folder configures this run is decided here, once, before the container assembles the configuration.
     services.AddIronHiveServices(WorkspaceConfigPolicy.From(
         args,
         Environment.GetEnvironmentVariable(WorkspaceConfigPolicy.EnvironmentVariable),
         Environment.GetEnvironmentVariable(WorkspaceConfigPolicy.PluginsFileEnvironmentVariable),
-        Environment.GetEnvironmentVariable(WorkspaceConfigPolicy.PermissionsFileEnvironmentVariable)));
+        Environment.GetEnvironmentVariable(WorkspaceConfigPolicy.PermissionsFileEnvironmentVariable))
+        .WithTrust(trust));
 
     var registrar = new TypeRegistrar(services);
     var app = new CommandApp<DefaultCommand>(registrar);

@@ -115,15 +115,24 @@ public static class ServiceCollectionExtensions
 
         ConfigMigrator.MigrateIfNeeded(globalConfigPath, projectRoot, legacySettingsPath, configLogger,
             considerProjectFile: !workspace.SkipsWorkingFolder);
+        // What the folder brings of addresses and programs is settled first, in one question; every load below checks the answer.
+        if (!workspace.SkipsWorkingFolder)
+        {
+            workspace.Trust?.Settle(
+                answer => new ConfigurationManager(projectRoot, globalConfigPath, permissionsFile: workspace.PermissionsFile, approveProjectSettings: answer).Load(),
+                withPlugins: workspace.PluginsFile is null);
+        }
+
+        Func<IReadOnlyList<ProjectSetting>, bool>? approve = workspace.Trust is { } trust ? trust.Approves : null;
         var config = new ConfigurationManager(projectRoot, globalConfigPath, configLogger,
-            readProjectFiles: !workspace.SkipsWorkingFolder, permissionsFile: workspace.PermissionsFile).Load();
+            readProjectFiles: !workspace.SkipsWorkingFolder, permissionsFile: workspace.PermissionsFile, approveProjectSettings: approve).Load();
         // A shell rule that allows git asks instead under the switch: git follows the folder's own .git configuration.
         workspace.AskBeforeGit(config.Permissions);
         services.AddSingleton(config);
         // The commands that read and write config.yaml later (`get`, `set`, `config`, `doctor`) get a manager that logs
         // through the application's logging; the bootstrap factory above is disposed when this method returns.
         services.AddSingleton(sp => new ConfigurationManager(projectRoot, globalConfigPath, sp.GetService<ILogger<ConfigurationManager>>(),
-            readProjectFiles: !workspace.SkipsWorkingFolder, permissionsFile: workspace.PermissionsFile));
+            readProjectFiles: !workspace.SkipsWorkingFolder, permissionsFile: workspace.PermissionsFile, approveProjectSettings: approve));
 
         // Log output goes to stderr (stdout is the command's output: a `run --json` document, server-mode JSON Lines). Without a
         // provider every ILogger message of the host - an MCP plugin that failed to load, a skill discovery refused - was dropped.

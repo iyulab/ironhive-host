@@ -34,6 +34,9 @@ plugins:
       - path/to/system-harness/src/SystemHarness.Mcp
 ```
 
+대화형으로 시작하면 이 파일의 서버를 쓸지 한 번 묻고, 파일이 바뀌면 다시 묻습니다. `ironhive -p`와 `ironhive run`은 묻지 않으므로 폴더의
+파일을 쓰지 않습니다 — `--plugins-file <절대 경로>`로 넘깁니다.
+
 ## Scenarios
 
 ### A. Web Research

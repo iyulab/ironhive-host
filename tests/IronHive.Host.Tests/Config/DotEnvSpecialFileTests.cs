@@ -27,7 +27,7 @@ public sealed class DotEnvSpecialFileTests : IDisposable
 
     private string EnvPath => Path.Combine(_dirs.ProjectRoot, ".env");
 
-    private ConfigurationManager Manager() => new(_dirs.ProjectRoot, _dirs.GlobalConfigPath);
+    private ConfigurationManager Manager() => new(_dirs.ProjectRoot, _dirs.GlobalConfigPath, approveProjectSettings: _ => true);
 
     [Fact]
     public async Task A_named_pipe_env_does_not_hold_the_load()

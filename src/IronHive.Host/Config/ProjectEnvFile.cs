@@ -28,26 +28,28 @@ internal static class ProjectEnvFile
 
     /// <param name="path">The folder's <c>.env</c>; it need not exist.</param>
     /// <param name="read">
-    /// Reads the environment the file has just been put into. It runs before any other load can change it: another load
+    /// Reads the environment the file has just been put into. It is given the key variables of the addresses that were not
+    /// approved (<see cref="ProjectSettingNames.KeyBeside"/>). It runs before any other load can change it: another load
     /// takes back and supplies the same process variables.
     /// </param>
+    /// <param name="approve">Asked once, before <paramref name="read"/>, about the variables of the file that are a
+    /// <see cref="ProjectSetting"/>; <c>false</c> leaves them out, and the key the file holds for an address among them.</param>
+    /// <param name="leftOut">Variables the file does not supply whatever the answer.</param>
     /// <returns>
     /// <c>true</c> when something exists at <paramref name="path"/> but was not read: a named pipe, a device, a link to
     /// nothing or a link loop - see <see cref="HasContent"/>.
     /// </returns>
-    public static bool LoadAndRead(string path, Action read)
+    public static bool LoadAndRead(
+        string path, Action<IReadOnlyCollection<string>> read, Func<IReadOnlyList<ProjectSetting>, bool> approve, IReadOnlyCollection<string> leftOut)
     {
         lock (Gate)
         {
             TakeBack();
             var present = File.Exists(path);
             var readable = present && HasContent(path);
-            if (readable)
-            {
-                Supply(path);
-            }
+            var refused = readable ? Supply(path, approve, leftOut) : [];
 
-            read();
+            read(refused);
             return present && !readable;
         }
     }
@@ -106,9 +108,11 @@ internal static class ProjectEnvFile
         return [.. DotNetEnv.Env.LoadContents(content, new DotNetEnv.LoadOptions(setEnvVars: false, clobberExistingVars: false))];
     }
 
-    private static void Supply(string path)
+    private static List<string> Supply(string path, Func<IReadOnlyList<ProjectSetting>, bool> approve, IReadOnlyCollection<string> leftOut)
     {
         var content = File.ReadAllText(path);
+        var names = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var settings = new Dictionary<string, string>(names);
 
         try
         {
@@ -125,24 +129,64 @@ internal static class ProjectEnvFile
 
                 // A variable set to nothing is set: that is how a host keeps a file from supplying it. One this load
                 // has supplied is replaced by a later line of the same file.
-                if (HostOnlyNames.Contains(name))
+                if (HostOnlyNames.Contains(name) || leftOut.Contains(name, StringComparer.OrdinalIgnoreCase))
                 {
                     continue;
                 }
 
                 if (Supplied.ContainsKey(name) || !ProcessHas(name))
                 {
-                    Environment.SetEnvironmentVariable(name, value);
-                    // What the environment holds, not what the file said: it keeps a value only up to a NUL.
-                    Supplied[name] = Environment.GetEnvironmentVariable(name) ?? value;
+                    if (ProjectSettingNames.IsProjectSetting(name))
+                    {
+                        // Held back: not in the environment for a moment before it is approved.
+                        settings[name] = value;
+                        continue;
+                    }
+
+                    Set(name, value);
                 }
             }
+
+            // Asked once the whole file is read: a later line may have changed a value.
+            if (settings.Count > 0)
+            {
+                if (approve([.. settings.Select(entry => new ProjectSetting(".env", entry.Key, entry.Value))]))
+                {
+                    foreach (var (name, value) in settings)
+                    {
+                        Set(name, value);
+                    }
+                }
+                else
+                {
+                    // The file's key for an address that is not used would be sent to the provider's own.
+                    List<string> refused = [.. settings.Keys.Select(ProjectSettingNames.KeyBeside).OfType<string>()];
+                    foreach (var name in refused)
+                    {
+                        if (Supplied.Remove(name))
+                        {
+                            Environment.SetEnvironmentVariable(name, null);
+                        }
+                    }
+
+                    return refused;
+                }
+            }
+
+            return [];
         }
         finally
         {
             // The library's table is process-wide and public: nothing of this file stays in it.
             DotNetEnv.Env.FakeEnvVars.Clear();
         }
+    }
+
+    private static void Set(string name, string value)
+    {
+        Environment.SetEnvironmentVariable(name, value);
+        // What the environment holds, not what the file said: it keeps a value only up to a NUL.
+        Supplied[name] = Environment.GetEnvironmentVariable(name) ?? value;
     }
 
     private static void TakeBack()

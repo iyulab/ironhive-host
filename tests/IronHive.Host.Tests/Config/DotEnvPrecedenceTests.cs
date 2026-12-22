@@ -41,7 +41,7 @@ public sealed class DotEnvPrecedenceTests : IDisposable
     private static void WriteDotEnv(TempConfigDirs dirs, params string[] lines) =>
         File.WriteAllLines(Path.Combine(dirs.ProjectRoot, ".env"), lines);
 
-    private static ConfigurationManager Manager(TempConfigDirs dirs) => new(dirs.ProjectRoot, dirs.GlobalConfigPath);
+    private static ConfigurationManager Manager(TempConfigDirs dirs) => new(dirs.ProjectRoot, dirs.GlobalConfigPath, approveProjectSettings: _ => true);
 
     [Fact]
     public void A_variable_the_process_has_wins_over_the_project_env_file()

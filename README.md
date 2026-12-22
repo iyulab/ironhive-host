@@ -397,8 +397,8 @@ to another provider. Setting both `apiKey` and `apiKeySource`, or a text that is
 remote providers until it is fixed, and a `keyHeader` the `Anthropic` or `GoogleAI` wire writes only once fails the entry
 that sets it. `ironhive doctor` reports each, and `config`, `set` and `unset` keep working. With a source, the block's key variable (`OPENAI_API_KEY`, ...) does
 not replace it, and the variable an `env:` source names is removed from the shell tool's commands like the other provider keys
-(`shell.environment.passthrough` keeps it). A working folder's `.ironhive/config.yaml` can name a source like any other
-setting; `--no-workspace-config` reads none of that file.
+(`shell.environment.passthrough` keeps it). A source named by a working folder's `.ironhive/config.yaml` is used once you
+[approve it](#the-working-folder-as-configuration); `--no-workspace-config` reads none of that file.
 
 #### Any number of providers: the `providers:` list
 
@@ -428,7 +428,8 @@ Configuration is merged in order (later overrides earlier):
 
 1. **Global**: `~/.ironhive/config.yaml`
 2. **Project**: `.ironhive/config.yaml`
-3. **.env file**: Project root `.env`. It supplies only variables the process does not have.
+3. **.env file**: Project root `.env`. It supplies only variables the process does not have. (What 2 and 3 say about addresses and
+   programs is used only when [approved](#the-working-folder-as-configuration).)
 4. **Environment**: a variable the process already has wins over the `.env` file, also when it is set to nothing - which is
    how a host keeps the file from supplying it. Exactly these variables are read (no other `IRONHIVE_*` variable sets a provider; `IRONHIVE_NO_WORKSPACE_CONFIG` is below):
    - `GPUSTACK_ENDPOINT`, `GPUSTACK_API_KEY`, `GPUSTACK_MODEL`
@@ -446,7 +447,8 @@ Configuration is merged in order (later overrides earlier):
 
 ### The working folder as configuration
 
-By default the folder you start the CLI in configures it. These are the files it reads there:
+By default the folder you start the CLI in configures it, except that it asks you before it uses the folder's own addresses and programs
+(below). These are the files it reads there:
 
 | File | What it configures |
 |------|--------------------|
@@ -458,6 +460,25 @@ By default the folder you start the CLI in configures it. These are the files it
 
 A relative `skills.roots` entry and a relative `delegation.agentsDirectory` are taken from the folder too, and the folder's `AGENTS.md`
 joins the system instructions.
+
+**What a folder brings is asked about.** A cloned repository must not decide alone where your API key is sent or which programs start. When you
+open the interactive chat (or `ironhive mcp login`) in a folder that brings any of the following, the CLI shows them and asks once whether to use them:
+
+- in `.ironhive/config.yaml`: a provider's `endpoint` or `apiKeySource`, the `providers:` list, and `shell.environment` (which could show your keys to the
+  commands the model runs) - where they differ from your own `~/.ironhive/config.yaml`;
+- in `.env`: the providers' addresses (`OPENAI_ENDPOINT`, `ANTHROPIC_BASE_URL`, ...; any variable of a model vendor that is not a key, a model or an
+  on/off switch), proxies and certificates (`HTTPS_PROXY`, `SSL_CERT_FILE`, ...), and what started programs load or read first (`DOTNET_STARTUP_HOOKS`,
+  `LD_PRELOAD`, `NODE_OPTIONS`, `GIT_*`, `OTEL_*`, `PATH`, `HOME`, `XDG_*`, `NPM_CONFIG_*`, ...). The list covers what the CLI and common tools read; it cannot be complete;
+- `.ironhive/plugins.*` / `plugins.*`: the MCP servers it starts or connects to, and whether their read-only tools would run without asking you (`trustReadOnlyHints`).
+
+The answer is remembered for that folder (digests in `~/.ironhive/approved-folders.json`) until one of them changes; a «no» is asked again next time, and
+the session goes on without them. An API key the folder wrote beside an address that is not used is not used either - it would go to the provider's own server.
+Everything else in the files (models, budget, skills, your application's variables) is used without asking. An approval covers the plugins file, not the script
+its command runs: `node ./tools/server.js` starts whatever the folder holds there at the time.
+
+**A run nobody watches does not use them**, approved or not: `ironhive run`, `ironhive -p`, `run --server`, and the chat with redirected input. One line on
+stderr names the files. Give such a run its addresses in `~/.ironhive/config.yaml` (`ironhive set openai.endpoint ...`) or its environment, and its MCP servers
+with `--plugins-file`. The other commands (`models`, `doctor`, `mcp list`) do not ask and use what you approved, also with redirected input.
 
 A host that runs the agent in a folder other people or the agent itself can write to - an upload, a checkout, a restored workspace - can start it
 with `run --no-workspace-config` or with `IRONHIVE_NO_WORKSPACE_CONFIG=1` in the environment (every command reads the variable; the one-shot forms `run` and

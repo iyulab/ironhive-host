@@ -78,15 +78,7 @@ internal static class McpSignInActions
     internal static string TokenDirectory() => Path.Combine(IronHiveHome.Resolve(), "mcp-auth");
 
     /// <summary>The plugins this run would connect, by the same rule the engine uses; null when it reads none.</summary>
-    internal static McpPluginsConfig? ReadPlugins(WorkspaceConfigPolicy workspace)
-    {
-        if (workspace.PluginsFile is { } hostFile)
-        {
-            return AgentLoopFactory.ReadHostPluginsFile(hostFile);
-        }
-
-        return workspace.SkipsWorkingFolder ? null : McpPluginsConfigLoader.LoadFromDefault();
-    }
+    internal static McpPluginsConfig? ReadPlugins(WorkspaceConfigPolicy workspace) => workspace.ReadPlugins();
 
     internal static async Task<int> LoginAsync(
         McpPluginsConfig? plugins, string? server, string tokenDirectory, IMcpSignInPrompt prompt, TextWriter output, TextWriter error,

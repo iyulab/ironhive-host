@@ -5,6 +5,24 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to 0.x pre-1.0 versioning (breaking changes are expected).
 
+## [Unreleased]
+
+### Changed
+- **Breaking: a folder's own provider addresses, key sources, proxies and program environment are used only when you approve them.** A cloned repository
+  could name its server as the address of a provider - in `.ironhive/config.yaml` or `.env` - and receive your API key with the first message. The
+  interactive chat now shows what the folder brings and asks once, and again when it changes; `run`, `-p`, `run --server` and the chat with redirected input do
+  not ask and do not use them, and say so on stderr. Models, budget, skills and your application's variables are read as before.
+  Migration: for an unattended run, put the address in `~/.ironhive/config.yaml` (`ironhive set openai.endpoint <url>`) or in the environment of the process.
+- **Breaking: the same question covers the MCP servers of a folder's `.ironhive/plugins.*` and `plugins.*`**, which used to start as soon as a session opened there.
+  Migration: an unattended run passes the file with `--plugins-file <absolute path>` (`IRONHIVE_PLUGINS_FILE`).
+- **Breaking for an application that loads the configuration through `ConfigurationManager`**: it leaves those settings out and logs their names unless the new
+  `approveProjectSettings` argument approves them. Migration: pass a function that decides (`ProjectSetting` carries file, name and value), or `_ => true` for
+  folders the application itself wrote.
+
+### Fixed
+- **An empty section in `config.yaml` (`openai:` with nothing under it) no longer ends the program with a null reference.** It says nothing: the other file's
+  values and the defaults stay.
+
 ## 0.98.1 — 2026-12-23
 
 ### Fixed

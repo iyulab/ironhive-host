@@ -3,6 +3,7 @@ using AwesomeAssertions;
 using IronHive.Cli.Commands;
 using IronHive.Cli.Infrastructure;
 using IronHive.Host.Tests.Config;
+using IronHive.Host.Tests.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Spectre.Console.Cli;
 
@@ -158,7 +159,7 @@ public sealed class CommandLineParsingTests : IDisposable
     {
         Directory.SetCurrentDirectory(_folder);
         var services = new ServiceCollection();
-        services.AddIronHiveServices();
+        services.AddIronHiveServices(ApprovedFolder.Policy(_folder));
         var app = new CommandApp<DefaultCommand>(new TypeRegistrar(services));
         using var stdout = new StringWriter();
         using var stderr = new StringWriter();

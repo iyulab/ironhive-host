@@ -4,6 +4,7 @@ using IronHive.Cli.Commands;
 using IronHive.Cli.Infrastructure;
 using IronHive.Host.Config;
 using IronHive.Host.Session;
+using IronHive.Host.Tests.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Spectre.Console;
 using Spectre.Console.Cli;
@@ -130,7 +131,7 @@ public sealed class ProviderStartupProgramTests : IDisposable
         File.WriteAllText(Path.Combine(_folder, ".ironhive", "config.yaml"), yaml);
         Directory.SetCurrentDirectory(_folder);
         var services = new ServiceCollection();
-        services.AddIronHiveServices();
+        services.AddIronHiveServices(ApprovedFolder.Policy(_folder));
         return services;
     }
 }
