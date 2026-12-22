@@ -5,6 +5,18 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to 0.x pre-1.0 versioning (breaking changes are expected).
 
+## 0.98.1 — 2026-12-23
+
+### Fixed
+- **`--reasoning-effort none` works on Claude Sonnet 5.6.** Every such run ended with a 400 «"thinking.type.disabled" is not supported for this model». The
+  model gets its lowest effort instead (it cannot turn thinking off).
+- **A server client that requires a tool call works on Claude Sonnet 5.6, Opus 5.6 and Fable 5.2.** Sonnet 5.6 and Opus 5.6 refused the first call, and on all three a turn whose first
+  round required a tool failed on its second. The cost of these models, and of Gemini Helium, is now known too.
+
+### Dependencies
+- Re-pinned sibling package(s) `TokenMeter` 0.20.0 -> 0.21.0.
+- Re-pinned sibling package(s) `IronHive.Abstractions` 0.86.1 -> 0.87.0, `IronHive.Core` 0.86.1 -> 0.87.0, `IronHive.Extensions.AI` 0.86.1 -> 0.87.0, `IronHive.Providers.Anthropic` 0.86.1 -> 0.87.0, `IronHive.Providers.Declarations` 0.86.1 -> 0.87.0, `IronHive.Providers.GoogleAI` 0.86.1 -> 0.87.0, `IronHive.Providers.OpenAI` 0.86.1 -> 0.87.0, `IronHive.Providers.OpenAI.Compatible` 0.86.1 -> 0.87.0.
+
 ## 0.98.0 — 2026-12-22
 
 ### Changed
