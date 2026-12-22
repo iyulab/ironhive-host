@@ -5,7 +5,7 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to 0.x pre-1.0 versioning (breaking changes are expected).
 
-## [Unreleased]
+## 0.99.0 — 2026-12-23
 
 ### Changed
 - **Breaking: a folder's own provider addresses, key sources, proxies and program environment are used only when you approve them.** A cloned repository
