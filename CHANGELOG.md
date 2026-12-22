@@ -5,7 +5,7 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to 0.x pre-1.0 versioning (breaking changes are expected).
 
-## [Unreleased]
+## 0.98.0 — 2026-12-22
 
 ### Changed
 - **Breaking: the permission rules in a repository can only tighten yours.** `.ironhive/permissions.{yaml,yml,json}`, and the
@@ -33,6 +33,9 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
   twice and never the new id. Forks written before this version are listed correctly too. A fork of a session that had ended is active.
 - **Security: a repository's `config.yaml` can no longer end the program.** Two lines of YAML that hold themselves as a key caused a
   stack overflow in the YAML parser (GHSA-r5w3-c3gf-w53h); the file is now refused with a message.
+
+### Dependencies
+- Re-pinned sibling package(s) `IronHive.Abstractions` 0.86.0 -> 0.86.1, `IronHive.Agent` 0.99.0 -> 0.100.0, `IronHive.Agent.Ironbees` 0.99.0 -> 0.100.0, `IronHive.Core` 0.86.0 -> 0.86.1, `IronHive.DeepResearch` 0.99.0 -> 0.100.0, `IronHive.Extensions.AI` 0.86.0 -> 0.86.1, `IronHive.Providers.Anthropic` 0.86.0 -> 0.86.1, `IronHive.Providers.Declarations` 0.86.0 -> 0.86.1, `IronHive.Providers.GoogleAI` 0.86.0 -> 0.86.1, `IronHive.Providers.OpenAI` 0.86.0 -> 0.86.1, `IronHive.Providers.OpenAI.Compatible` 0.86.0 -> 0.86.1.
 
 ## 0.97.0 — 2026-12-20
 
