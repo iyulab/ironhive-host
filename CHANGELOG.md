@@ -18,6 +18,21 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
   configuration through `ConfigurationManager`, the project's rules are in `Permissions.RestrictedBy`.
 - **A working folder's `.env` no longer supplies `IRONHIVE_PERMISSIONS_FILE` or `IRONHIVE_PLUGINS_FILE`.** The run itself never read
   them from there, but an `ironhive` it started from its shell inherited them and took the folder's file for the host's own.
+- **The approval question on the terminal shows what it asks about.** Every argument used to be cut at 60 characters without saying so,
+  so the end of a command and the text of an edit were approved unseen. A command is now shown whole, `EditFile` and `WriteFile` as the
+  lines that go and come, and a very long value as its two ends, with a choice that shows all of it. Control characters and the ones that
+  hide or reorder text are written out, also in the reason and the question, and `:x:` stays `:x:` instead of turning into an emoji. A
+  write through a link names the file it changes.
+- **Breaking: «always approve» for the shell covers the command that was shown, not every command.** Approving `dotnet test` for the
+  session used to let `git push` run unasked. A command that differs in one character asks again, and so does every
+  call that carries more than a command and a timeout; to allow a family of commands, write
+  a shell rule in the permissions (`dotnet test*`).
+
+### Fixed
+- **A forked session is listed under its own id.** The fork's file kept the original's first line, so `sessions list` showed the original
+  twice and never the new id. Forks written before this version are listed correctly too. A fork of a session that had ended is active.
+- **Security: a repository's `config.yaml` can no longer end the program.** Two lines of YAML that hold themselves as a key caused a
+  stack overflow in the YAML parser (GHSA-r5w3-c3gf-w53h); the file is now refused with a message.
 
 ## 0.97.0 — 2026-12-20
 

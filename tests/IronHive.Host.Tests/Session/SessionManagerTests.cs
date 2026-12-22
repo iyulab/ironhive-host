@@ -1,3 +1,4 @@
+using AwesomeAssertions;
 using IronHive.Host.Session;
 
 namespace IronHive.Host.Tests.Session;
@@ -320,6 +321,29 @@ public class SessionManagerTests : IDisposable
         var functionCall = Assert.IsType<Microsoft.Extensions.AI.FunctionCallContent>(
             Assert.Single(messages[0].Contents));
         Assert.Equal("/test/file.txt", functionCall.Arguments?["file_path"]?.ToString());
+    }
+
+    [Fact]
+    public async Task AForkedSession_IsListedUnderItsOwnId_BesideTheOriginal()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var session = await _sessionManager.CreateSessionAsync("/test", "gpt-4o", cancellationToken: ct);
+        await _sessionManager.SaveUserMessageAsync(session, "Hello", ct);
+        await _sessionManager.EndSessionAsync(session, "completed", cancellationToken: ct);
+
+        var forked = await _sessionManager.ForkSessionAsync(session, cancellationToken: ct);
+
+        var listed = await _sessionManager.ListSessionsAsync("/test", cancellationToken: ct);
+        listed.Select(s => (s.Id, s.Status)).Should().BeEquivalentTo(
+            [(session.Id, SessionStatus.Forked), (forked.Id, SessionStatus.Active)]);
+        (await File.ReadAllLinesAsync(forked.TranscriptPath, ct))[0].Should().Contain(forked.Id).And.NotContain(session.Id);
+
+        // A fork an earlier version wrote: its first line still names the original.
+        var lines = await File.ReadAllLinesAsync(forked.TranscriptPath, ct);
+        lines[0] = lines[0].Replace(forked.Id, session.Id, StringComparison.Ordinal);
+        await File.WriteAllLinesAsync(forked.TranscriptPath, lines, ct);
+        (await _sessionManager.ListSessionsAsync("/test", cancellationToken: ct))
+            .Select(s => s.Id).Should().BeEquivalentTo([session.Id, forked.Id]);
     }
 
     [Fact]

@@ -843,7 +843,13 @@ call pointed at a subfolder asks again); a file tool (`ReadFile`, `WriteFile`, `
 the folder that holds the file; `MoveFile`, moves between the same two folders. A directory call with no path means the
 working directory. A file or move call whose path is missing, a call whose path on Windows is written with a stream name
 or a device prefix, and a `GlobFiles` / `GrepFiles` call whose file pattern has a `..` segment (it looks outside the
-folder) are asked every time and not offered the choice. Every other tool (the shell, MCP tools) is covered as a whole.
+folder) are asked every time and not offered the choice. The shell is covered for the one command that was shown, character for
+character: another command, or the same one with one more argument, asks again. Every other tool (MCP tools) is covered as a whole.
+
+The question shows every argument: a command whole and on its own lines, `EditFile` and `WriteFile` as the lines that go (`-`) and
+come (`+`), against the file there now. A value over 6,000 characters shows its two ends and how much is between them, and the
+answers then start with «Show the whole text first». Control characters, and the ones that hide or reorder text, are written as
+`\u{001B}`.
 
 **What the model weighed (opt-in).** With `chatBehavior.approvalProposals: true` (or `ApprovalProposalTool.Create()` in a loop of
 your own) the model can propose, in the same step as an asked call, the alternatives it weighed, the one it recommends, or one

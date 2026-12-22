@@ -231,11 +231,10 @@ public class ConsoleAlwaysApproveScopeTests
         always[0].Should().Be($"Yes, always approve this tool on the folder {a}, including what a call reaches below it");
         always[1].Should().Be($"Yes, always approve this tool for files in {b}");
         always[2].Should().Be($"Yes, always approve this tool for moves from {a} to {b}");
-        always[3].Should().Be("Yes, always approve this tool");
+        always[3].Should().Be("Yes, always approve exactly this command");
     }
 
     [Theory]
-    [InlineData("ExecuteCommand", "command")]
     [InlineData("mcp__server__search", "query")]
     [InlineData("web_search", "query")]
     public async Task AToolThatIsNotJudgedOnAPath_KeepsItsToolWideMemory(string tool, string argument)

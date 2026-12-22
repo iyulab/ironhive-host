@@ -29,6 +29,9 @@ public sealed class ConfigFileFailureTests : IDisposable
     [InlineData("permissions:\n  defaultAction: deny\n  read: [ unclosed\n")]
     [InlineData("budget:\n  maxSessionTokens: many\n")]
     [InlineData("just a sentence\n")]
+    // YAML that holds itself as a key: YamlDotNet before 18.1.2 ended the process with a stack overflow.
+    [InlineData("? &a [*a]\n: 1\n")]
+    [InlineData("&a {? *a : 1}\n")]
     public void AGlobalFileThatCannotBeUsed_StopsTheLoad(string yaml)
     {
         _dirs.WriteGlobal(yaml);

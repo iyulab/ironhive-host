@@ -331,10 +331,14 @@ public class SessionManager : ISessionManager
         // A call released to wait for the person's answer belongs to the session it was released in: a fork that copied the
         // open entry would ask the person again and send the call a second time
         var settledInputs = entriesToCopy.OfType<ApprovalClosedEntry>().Select(e => e.RequestId).ToHashSet(StringComparer.Ordinal);
-        entriesToCopy = [.. entriesToCopy.Where(e => e is not AwaitingInputEntry open || settledInputs.Contains(open.RequestId))];
+        var newSessionId = GenerateSessionId();
+        entriesToCopy = [.. entriesToCopy
+            .Where(e => e is not AwaitingInputEntry open || settledInputs.Contains(open.RequestId))
+            // How the original ended is not how the fork stands, and its first line names the session it belongs to
+            .Where(e => e is not SessionEndEntry)
+            .Select(e => e is SessionStartEntry start ? start with { SessionId = newSessionId } : e)];
 
         // Create new session
-        var newSessionId = GenerateSessionId();
         var newTranscriptPath = Path.Combine(
             Path.GetDirectoryName(session.TranscriptPath)!,
             $"{newSessionId}.jsonl");
@@ -490,7 +494,8 @@ public class SessionManager : ISessionManager
 
         return new Session
         {
-            Id = startEntry.SessionId,
+            // The file is named after its session; the first line of a fork made before 0.98 names the original
+            Id = Path.GetFileNameWithoutExtension(transcriptPath),
             ProjectPath = startEntry.ProjectPath,
             TranscriptPath = transcriptPath,
             Model = startEntry.Model,
@@ -527,7 +532,8 @@ public class SessionManager : ISessionManager
 
         return new SessionSummary
         {
-            Id = startEntry.SessionId,
+            // The file is named after its session; the first line of a fork made before 0.98 names the original
+            Id = Path.GetFileNameWithoutExtension(transcriptPath),
             CreatedAt = startEntry.Timestamp,
             LastActiveAt = lastEntry?.Timestamp ?? startEntry.Timestamp,
             Status = status,

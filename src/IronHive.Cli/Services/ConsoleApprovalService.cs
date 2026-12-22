@@ -18,8 +18,9 @@ namespace IronHive.Cli.Services;
 /// pointed at - a later call pointed at that folder is covered whatever it looks for, including what it reaches below it,
 /// while a call pointed at a subfolder is asked again - a file tool's is the one that holds the file, a move's is the
 /// pair of folders it goes between. A call whose path is not known, or on Windows is written with a stream name or a device
-/// prefix, and a search whose file pattern has a <c>..</c> segment, is asked every time and not offered the choice. Every
-/// other tool keeps one memory for the whole tool.
+/// prefix, and a search whose file pattern has a <c>..</c> segment, is asked every time and not offered the choice. For the
+/// shell it covers the one command that was shown, character for character: another command, or the same one with one more
+/// argument, is asked again, and a call that carries anything else than a command and a timeout is asked every time. Every other tool keeps one memory for the whole tool.
 /// </para>
 /// </remarks>
 public class ConsoleApprovalService : IHumanApprovalService
@@ -29,6 +30,7 @@ public class ConsoleApprovalService : IHumanApprovalService
     private readonly bool _showProposalRecommendation;
     private readonly Func<string> _workingDirectory;
     private readonly Func<string, IReadOnlyList<string>, string> _choose;
+    private readonly IAnsiConsole? _console;
 
     /// <summary>
     /// Creates the service, asking on the process console.
@@ -77,13 +79,17 @@ public class ConsoleApprovalService : IHumanApprovalService
         Func<bool> hasInteractiveConsole,
         bool showProposalRecommendation,
         Func<string> workingDirectory,
-        Func<string, IReadOnlyList<string>, string> choose)
+        Func<string, IReadOnlyList<string>, string> choose,
+        IAnsiConsole? console = null)
     {
+        _console = console;
         _hasInteractiveConsole = hasInteractiveConsole ?? throw new ArgumentNullException(nameof(hasInteractiveConsole));
         _showProposalRecommendation = showProposalRecommendation;
         _workingDirectory = workingDirectory ?? throw new ArgumentNullException(nameof(workingDirectory));
         _choose = choose ?? throw new ArgumentNullException(nameof(choose));
     }
+
+    private IAnsiConsole Output => _console ?? AnsiConsole.Console;
 
     /// <summary>The directory the folder «always approve» covers is resolved against.</summary>
     internal string WorkingDirectory => _workingDirectory();
@@ -105,10 +111,10 @@ public class ConsoleApprovalService : IHumanApprovalService
         }
 
         // Display the approval request
-        DisplayApprovalRequest(request);
+        var cut = DisplayApprovalRequest(request);
 
         // Get user decision
-        var result = PromptForApproval(request, scope);
+        var result = PromptForApproval(request, scope, cut);
 
         // Remember if user chose "always approve"
         if (result.Approved && result.AlwaysApprove && scope is not null)
@@ -119,9 +125,10 @@ public class ConsoleApprovalService : IHumanApprovalService
         return Task.FromResult(result);
     }
 
-    private void DisplayApprovalRequest(ApprovalRequest request)
+    // Returns whether an argument was too long to show whole.
+    private bool DisplayApprovalRequest(ApprovalRequest request)
     {
-        AnsiConsole.WriteLine();
+        Output.WriteLine();
 
         // Create panel with risk info
         var riskColor = request.RiskAssessment.Level switch
@@ -134,53 +141,73 @@ public class ConsoleApprovalService : IHumanApprovalService
 
         // A delegated agent's calls come through this same prompt; say who asked.
         var askedBy = request.DelegatedBy is { } agent
-            ? Environment.NewLine + $"[bold]Requested by:[/] delegated agent [cyan]{Markup.Escape(agent)}[/]"
+            ? Environment.NewLine + $"[bold]Requested by:[/] delegated agent [cyan]{Literal(agent)}[/]"
             : string.Empty;
         var panel = new Panel(new Markup($"""
-            [bold]Tool:[/] [cyan]{Markup.Escape(request.ToolName)}[/]
+            [bold]Tool:[/] [cyan]{Literal(request.ToolName)}[/]
             [bold]Risk Level:[/] [{riskColor.ToMarkup()}]{request.RiskAssessment.Level}[/]
-            [bold]Reason:[/] {Markup.Escape(request.RiskAssessment.Reason ?? "Unknown")}
+            [bold]Reason:[/] {Literal(request.RiskAssessment.Reason ?? "Unknown")}
             """ + askedBy))
             .Header($"[{riskColor.ToMarkup()}]APPROVAL REQUIRED[/]")
             .Border(BoxBorder.Double)
             .BorderColor(riskColor);
 
-        AnsiConsole.Write(panel);
+        Output.Write(panel);
 
-        // Show arguments if available
-        if (request.Arguments is not null && request.Arguments.Count > 0)
-        {
-            var table = new Table()
-                .Border(TableBorder.Rounded)
-                .BorderColor(Color.Grey)
-                .AddColumn("Argument")
-                .AddColumn("Value");
-
-            foreach (var (key, value) in request.Arguments)
-            {
-                var valueStr = value?.ToString() ?? "(null)";
-                // Truncate long values
-                if (valueStr.Length > 60)
-                {
-                    valueStr = valueStr[..57] + "...";
-                }
-                table.AddRow(Markup.Escape(key), Markup.Escape(valueStr));
-            }
-
-            AnsiConsole.Write(table);
-        }
+        var cut = DisplayArguments(request, whole: false);
 
         // What the model proposed is its own claim, not something this host checked: its own panel, plainly labelled,
         // apart from the tool, risk and arguments above - and every character of it escaped as plain text.
         if (request.ModelProposal is { } proposal)
         {
-            AnsiConsole.Write(new Panel(new Markup(ProposalMarkup(proposal, _showProposalRecommendation)))
+            Output.Write(new Panel(new Markup(ProposalMarkup(proposal, _showProposalRecommendation)))
                 .Header("[grey]MODEL'S PROPOSAL - written by the model, not checked[/]")
                 .Border(BoxBorder.Rounded)
                 .BorderColor(Color.Grey));
         }
 
-        AnsiConsole.WriteLine();
+        Output.WriteLine();
+        return cut;
+    }
+
+    private bool DisplayArguments(ApprovalRequest request, bool whole)
+    {
+        var (sections, cut) = ApprovalArguments.Describe(request.ToolName, request.Arguments, _workingDirectory(), whole);
+        foreach (var section in sections)
+        {
+            Output.MarkupLine($"[bold]{Literal(section.Title)}[/]");
+            foreach (var line in section.Lines)
+            {
+                var (mark, color) = line.Kind switch
+                {
+                    ApprovalArguments.LineKind.Removed => ("  - ", "red"),
+                    ApprovalArguments.LineKind.Added => ("  + ", "green"),
+                    ApprovalArguments.LineKind.Note => ("  ", "yellow"),
+                    _ => ("    ", "default"),
+                };
+
+                // Two columns: a long line that wraps stays right of its mark, so it cannot pass for a heading or a line of its own.
+                Output.Write(new Grid()
+                    .AddColumn(new GridColumn().NoWrap().Width(mark.Length).Padding(0, 0))
+                    .AddColumn(new GridColumn().Padding(0, 0))
+                    .AddRow($"[{color}]{mark}[/]", $"[{color}]{Literal(line.Text)}[/]"));
+            }
+        }
+
+        return cut;
+    }
+
+    /// <summary>
+    /// Text as markup that renders as that text: brackets are escaped, what a terminal acts on or hides is written out, and
+    /// <c>:name:</c> stays as it is - Spectre draws an emoji for it even in escaped text, so <c>git push origin :x:</c>
+    /// would show something other than what runs.
+    /// </summary>
+    internal static string Literal(string text)
+    {
+        var escaped = Markup.Escape(ApprovalArguments.Visible(text));
+
+        // Emoji are looked up within one run of text; a tag around the colon ends the run and changes nothing else.
+        return Emoji.Replace(escaped) == escaped ? escaped : escaped.Replace(":", "[default]:[/]", StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -195,37 +222,43 @@ public class ConsoleApprovalService : IHumanApprovalService
             && proposal.RecommendedOptionId is { } recommended
             && proposal.Options.FirstOrDefault(o => o.Id == recommended) is { } chosen)
         {
-            lines.Add($"[bold]Recommends:[/] {Markup.Escape(chosen.Label)} [grey]({Markup.Escape(chosen.Id)})[/]");
+            lines.Add($"[bold]Recommends:[/] {Literal(chosen.Label)} [grey]({Literal(chosen.Id)})[/]");
         }
 
         foreach (var option in proposal.Options)
         {
             lines.Add(option.Rationale.Length == 0
-                ? $"[grey]{Markup.Escape(option.Id)}[/] {Markup.Escape(option.Label)}"
-                : $"[grey]{Markup.Escape(option.Id)}[/] {Markup.Escape(option.Label)} - {Markup.Escape(option.Rationale)}");
+                ? $"[grey]{Literal(option.Id)}[/] {Literal(option.Label)}"
+                : $"[grey]{Literal(option.Id)}[/] {Literal(option.Label)} - {Literal(option.Rationale)}");
         }
 
         if (proposal.CriterionQuestion is { } question)
         {
-            lines.Add($"[bold]Asks:[/] {Markup.Escape(question)}");
+            lines.Add($"[bold]Asks:[/] {Literal(question)}");
         }
 
         return string.Join(Environment.NewLine, lines);
     }
 
-    private ApprovalResult PromptForApproval(ApprovalRequest request, AlwaysScope? scope)
+    private ApprovalResult PromptForApproval(ApprovalRequest request, AlwaysScope? scope, bool cut)
     {
         var prompt = request.RiskAssessment.ApprovalPrompt ?? "Allow this operation?";
 
         const string once = "Yes, approve this time";
         const string reject = "No, reject";
         const string rejectAndStop = "No, reject and stop";
+        const string showAll = "Show the whole text first";
 
         // A choice is rendered as markup, and a folder name may hold brackets.
-        var always = scope is null ? null : Markup.Escape(scope.Choice);
+        var always = scope is null ? null : Literal(scope.Choice);
         string[] choices = always is null ? [once, reject, rejectAndStop] : [once, always, reject, rejectAndStop];
 
-        var choice = _choose($"[yellow]{Markup.Escape(prompt)}[/]", choices);
+        var choice = _choose($"[yellow]{Literal(prompt)}[/]", cut ? [showAll, .. choices] : choices);
+        if (cut && choice == showAll)
+        {
+            DisplayArguments(request, whole: true);
+            choice = _choose($"[yellow]{Literal(prompt)}[/]", choices);
+        }
 
         if (always is not null && choice == always)
         {
@@ -260,6 +293,8 @@ public class ConsoleApprovalService : IHumanApprovalService
     {
         "ReadFile", "read_file", "WriteFile", "write_file", "EditFile", "edit_file", "DeleteFile", "delete_file",
     };
+
+    private static readonly HashSet<string> ShellTools = new(StringComparer.Ordinal) { "ExecuteCommand", "execute_command", "shell" };
 
     private static readonly HashSet<string> MoveTools = new(StringComparer.Ordinal) { "MoveFile", "move_file" };
 
@@ -312,6 +347,16 @@ public class ConsoleApprovalService : IHumanApprovalService
             return FolderOf(Argument(arguments, "source"), workingDirectory) is { } from
                 && FolderOf(Argument(arguments, "destination"), workingDirectory) is { } to
                 ? new AlwaysScope(PathKey(toolName, from, to), $"{choice} for moves from {from} to {to}")
+                : null;
+        }
+
+        if (ShellTools.Contains(toolName))
+        {
+            // A tool of another source under one of these names may take more than a command (a folder, an environment, the
+            // command's own arguments): the command alone does not say what was approved, so such a call is asked every time.
+            return Argument(arguments, "command") is { Length: > 0 } command
+                && arguments!.All(a => a.Value is null || a.Key is "command" or "timeoutMs")
+                ? new AlwaysScope($"command:{toolName}\0{command}", "Yes, always approve exactly this command")
                 : null;
         }
 
