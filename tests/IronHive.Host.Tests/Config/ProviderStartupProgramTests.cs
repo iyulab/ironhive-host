@@ -91,7 +91,12 @@ public sealed class ProviderStartupProgramTests : IDisposable
         using var written = new StringWriter();
         try
         {
-            AnsiConsole.Console = AnsiConsole.Create(new AnsiConsoleSettings { Ansi = AnsiSupport.No, Out = new AnsiConsoleOutput(written) });
+            AnsiConsole.Console = AnsiConsole.Create(new AnsiConsoleSettings
+            {
+                Ansi = AnsiSupport.No,
+                Enrichment = new ProfileEnrichment { UseDefaultEnrichers = false },
+                Out = new AnsiConsoleOutput(written),
+            });
 
             (await app.RunAsync(["doctor"], Ct)).Should().Be(1);
         }

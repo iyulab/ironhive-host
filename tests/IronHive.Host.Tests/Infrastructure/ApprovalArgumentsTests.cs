@@ -171,6 +171,8 @@ public sealed class ApprovalArgumentsTests : IDisposable
         var ansi = AnsiConsole.Create(new AnsiConsoleSettings
         {
             Ansi = AnsiSupport.No,
+            // Or it turns ANSI back on where a CI service is detected.
+            Enrichment = new ProfileEnrichment { UseDefaultEnrichers = false },
             ColorSystem = ColorSystemSupport.NoColors,
             Out = new AnsiConsoleOutput(written)
         });

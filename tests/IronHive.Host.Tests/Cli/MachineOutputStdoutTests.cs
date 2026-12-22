@@ -555,6 +555,7 @@ public sealed class MachineOutputStdoutTests : IDisposable
             Spectre.Console.AnsiConsole.Console = Spectre.Console.AnsiConsole.Create(new Spectre.Console.AnsiConsoleSettings
             {
                 Ansi = Spectre.Console.AnsiSupport.No,
+                Enrichment = new Spectre.Console.ProfileEnrichment { UseDefaultEnrichers = false },
                 Out = new Spectre.Console.AnsiConsoleOutput(o),
             });
             var exit = await app.RunAsync(PromptArguments.Normalize(args), Ct);
