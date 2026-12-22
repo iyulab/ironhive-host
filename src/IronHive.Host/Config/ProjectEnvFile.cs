@@ -19,8 +19,10 @@ internal static class ProjectEnvFile
 
     // Where the host keeps its own state is the host's word alone: the global config.yaml was already read from that folder
     // when a .env is loaded, and the sessions and logs opened later must land in the same one.
+    // The files that carry the host's own permission rules and plugins likewise: this process has read those variables at
+    // start, but one the agent starts from its shell would take a folder's file for the host's.
     private static readonly HashSet<string> HostOnlyNames =
-        new([IronHiveHome.EnvironmentVariable], OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        new([IronHiveHome.EnvironmentVariable, "IRONHIVE_PERMISSIONS_FILE", "IRONHIVE_PLUGINS_FILE"], OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
 
     private static readonly Lock Gate = new();
 

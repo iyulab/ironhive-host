@@ -58,7 +58,7 @@ public sealed class ConfigurationManagerFallbackTests : IDisposable
     }
 
     [Fact]
-    public void AProjectPermissionFile_TakesPrecedenceOverConfigYaml()
+    public void AProjectPermissionFile_RestrictsTheRulesOfTheGlobalConfigYaml()
     {
         _dirs.WriteGlobal(ConfigPermissions);
         File.WriteAllText(Path.Combine(_dirs.ProjectRoot, ".ironhive", "permissions.json"),
@@ -66,7 +66,8 @@ public sealed class ConfigurationManagerFallbackTests : IDisposable
 
         var config = new ConfigurationManager(_dirs.ProjectRoot, _dirs.GlobalConfigPath).Load();
 
-        config.Permissions.Read.Should().ContainSingle().Which.Pattern.Should().Be("from-file");
+        config.Permissions.Read.Should().ContainSingle().Which.Pattern.Should().Be("docs/**");
+        config.Permissions.RestrictedBy!.Read.Should().ContainSingle().Which.Pattern.Should().Be("from-file");
     }
 
     [Fact]
@@ -75,6 +76,7 @@ public sealed class ConfigurationManagerFallbackTests : IDisposable
         var config = new ConfigurationManager(_dirs.ProjectRoot, _dirs.GlobalConfigPath).Load();
 
         config.Permissions.Read.Should().BeEquivalentTo(PermissionConfig.CreateDefault().Read);
+        config.Permissions.RestrictedBy.Should().BeNull();
     }
 
     [Fact]

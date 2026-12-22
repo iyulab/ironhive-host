@@ -69,21 +69,23 @@ public sealed class HostSuppliedPermissionsAndHomeTests : IDisposable
             .Load(forceReload: true);
 
         config.Permissions.Read.Should().ContainSingle().Which.Pattern.Should().Be("host-rule");
+        config.Permissions.RestrictedBy.Should().BeNull();
         config.Permissions.DefaultAction.Should().Be(PermissionAction.Deny);
         config.Permissions.WorkingDirectory.Should().Be(_folder, "the rules judge the folder the agent works in, not the file's own");
     }
 
     [Theory]
     [InlineData(false, "folder-rule")]
-    [InlineData(true, "home-rule")]
-    public void WithoutAPermissionsFile_TheFolderOrTheHomeRulesApply_TheTwinOfTheFactAbove(bool skip, string expected)
+    [InlineData(true, null)]
+    public void WithoutAPermissionsFile_TheHomeRulesApply_RestrictedByTheFolders_TheTwinOfTheFactAbove(bool skip, string? restriction)
     {
         PlantFolderAndHomeRules();
         WriteHostRules();
 
         var config = new ConfigurationManager(_folder, _global, readProjectFiles: !skip).Load(forceReload: true);
 
-        config.Permissions.Read.Should().ContainSingle().Which.Pattern.Should().Be(expected);
+        config.Permissions.Read.Should().ContainSingle().Which.Pattern.Should().Be("home-rule");
+        (config.Permissions.RestrictedBy?.Read.Single().Pattern).Should().Be(restriction);
     }
 
     [Fact]

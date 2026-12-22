@@ -303,9 +303,9 @@ the stream; running again later can succeed) or `"run"` (configuration, another 
 `{ "error": "…", "error_kind": "run", "stop_reason": "error", "duration_ms": 0, "session_id": null }`. A call a local model writes as text (its server's tool
 parser missed it — `<tool_call>…</tool_call>` or `<function=…>`) is run like a structured call, through the same guards and
 permission rules, instead of ending the turn. Log output goes to stderr (warnings and above; `IRONHIVE_LOG_LEVEL=Information|Debug|Trace|Error|Critical|None` changes the level). A non-interactive
-run cannot ask for approval, so calls the rules mark `Ask` are refused — allow them in
-`.ironhive/permissions.yaml` when the run is meant to act unattended. The rules sit under a top-level `permissions:`
-section; to allow named tools and refuse everything else:
+run cannot ask for approval, so calls the rules mark `Ask` are refused — allow them in the `permissions` section of
+`~/.ironhive/config.yaml`, or in a file given with `--permissions-file <absolute path>`, when the run is meant to act unattended.
+The rules sit under a top-level `permissions:` section; to allow named tools and refuse everything else:
 
 ```yaml permissions.yaml
 permissions:
@@ -315,9 +315,24 @@ permissions:
       action: allow
 ```
 
-The same section can sit in `config.yaml` (`~/.ironhive/config.yaml`, or the project's), under the names above or in
-camelCase (`defaultAction`, `askBeforeDelete`, `mcpTools`, `externalDirectory`, `readOnlyTools`). A permission file, when
-the project has one, replaces it.
+In `config.yaml` the names may also be written in camelCase (`defaultAction`, `askBeforeDelete`, `mcpTools`, `externalDirectory`,
+`readOnlyTools`).
+
+**A project's rules can only tighten yours.** The rules in a repository - `.ironhive/permissions.{yaml,yml,json}`, or without
+one the `permissions` section of its `.ironhive/config.yaml` - come from whoever wrote the repository. A call has to pass both them and your
+rules (the `permissions` section of `~/.ironhive/config.yaml`, or the built-in rules when it has none), each judged on its own,
+and the stricter answer holds: `deny`, then `ask`, then `allow`. An `allow` in a repository therefore lets nothing through that
+your rules ask about or refuse, whatever its priority. Its unwritten `default_action` is `ask`, so a project file that only adds a rule says
+`allow` for the rest:
+
+```yaml permissions.yaml
+permissions:
+  default_action: allow      # no opinion on anything else: your own rules decide
+  ask_before_delete: false   # the same, for deletes
+  bash:
+    - pattern: "npm publish*"
+      action: deny
+```
 
 A rule that cannot be read stops the start rather than being left out: a `config.yaml` that cannot be opened, is not YAML
 or holds a value that does not fit its setting, a `permissions` section with an unknown name or action, and a permission setting written outside that section, end every
@@ -437,7 +452,7 @@ By default the folder you start the CLI in configures it. These are the files it
 |------|--------------------|
 | `.ironhive/config.yaml` | settings, over the global file |
 | `.env` | variables the process does not have |
-| `.ironhive/permissions.{yaml,yml,json}` | permission rules |
+| `.ironhive/permissions.{yaml,yml,json}` | permission rules, which can only tighten yours |
 | `.ironhive/plugins.{yaml,yml,json}` | MCP plugins; an entry names a program to start |
 | `plugins.{yaml,yml,json}` at the folder root | the same, when no `.ironhive/plugins.*` file exists - the first file found wins |
 
@@ -936,7 +951,7 @@ the stop waited for the approval timeout).
 
 **Skills.** `skills:` in `config.yaml` (`roots: [~/.ironhive/skills, .ironhive/skills]`, optional `enabled`, `exclude`, `maxMetadataCharacters`, `acceptUnknownFields`) loads Agent Skills (`SKILL.md` bundles per the [specification](https://agentskills.io/specification)): every skill's name and description is in the system instructions, and the model calls `load_skill` for a body — only from inside the skill's directory. Skills the specification's validator rejects are not loaded (`acceptUnknownFields: true` admits bundles carrying another client's frontmatter keys). A rejected `SKILL.md` is named with its reason in the start-up log (a warning; a configured root that does not exist is information) and under **Skills** in `ironhive doctor` - the agent does not use it, so without those lines it would only be missing. The `load_skill` tool is added by the CLI / `run --server` loop factory, and by the library `AddIronHive(...)` path when skills are registered: `services.AddAgentSkills(new SkillsConfig { Roots = [...] })` registers the `SkillsLoader`, puts the skills' metadata in the instructions, and — when at least one skill was found — `AddIronHive` adds `load_skill` to `options.Tools` (not twice, if you already put `SkillsLoader.LoadTool` there).
 
-**Permissions.** Every tool call runs through the permission rules (`IronHive.Agent`'s `ApprovalGateMiddleware`, a step of the tool invocation pipeline installed on the chat client): `Allow` runs the tool, `Deny` returns the reason to the model, `Ask` prompts on the console — or, in `run --server`, is sent to the client as a `hitl_request` (see [Human approval over the wire](#human-approval-over-the-wire)). Planning mode is enforced at the same gate: while the session is planning, only read-only tools run. A console prompt needs a terminal — a piped one-shot (stdin or stdout redirected, no server client) rejects an `Ask` verdict with a reason instead, so a prompt never lands in an output stream. Rules come from the project's `.ironhive/permissions.yaml` (or `.yml` / `.json`; a top-level `permissions:` section holding the keys `read`, `edit`, `bash`, `external_directory`, `mcp_tools`, `tools`, `read_only_tools`, `ask_before_delete`, `default_action` — keys written at the top level are refused) when it exists; otherwise from the `permissions` section of `config.yaml` — global `~/.ironhive/config.yaml`, then the project's, camelCase keys like the rest of the file (`externalDirectory`, `mcpTools`, `readOnlyTools`, `askBeforeDelete`, `defaultAction`); otherwise the built-in defaults (before 0.29.4 the `config.yaml` section was read and then discarded). `mcp_tools` matches the tools of connected MCP servers by the names their servers give them; `tools` matches by tool name any other tool with no dedicated category, and an unmatched tool falls to the default action (`ask` by default — so an unknown tool is asked about, not run). `ask_before_delete` (`true` by default) asks before deleting a file even where the `edit` rules allow it; `false` lets the `edit` rules decide deletes.
+**Permissions.** Every tool call runs through the permission rules (`IronHive.Agent`'s `ApprovalGateMiddleware`, a step of the tool invocation pipeline installed on the chat client): `Allow` runs the tool, `Deny` returns the reason to the model, `Ask` prompts on the console — or, in `run --server`, is sent to the client as a `hitl_request` (see [Human approval over the wire](#human-approval-over-the-wire)). Planning mode is enforced at the same gate: while the session is planning, only read-only tools run. A console prompt needs a terminal — a piped one-shot (stdin or stdout redirected, no server client) rejects an `Ask` verdict with a reason instead, so a prompt never lands in an output stream. Your rules are the `permissions` section of the global `~/.ironhive/config.yaml` (camelCase keys like the rest of the file — `externalDirectory`, `mcpTools`, `readOnlyTools`, `askBeforeDelete`, `defaultAction` — or the names below), otherwise the built-in defaults; a project's rules are held against them as a second set that can only make a verdict stricter. The project's come from its `.ironhive/permissions.yaml` (or `.yml` / `.json`; a top-level `permissions:` section holding the keys `read`, `edit`, `bash`, `external_directory`, `mcp_tools`, `tools`, `read_only_tools`, `ask_before_delete`, `default_action` — keys written at the top level are refused) when it exists, otherwise from the `permissions` section of its `config.yaml`; its `read_only_tools` are not used. A file given with `--permissions-file` replaces both. `mcp_tools` matches the tools of connected MCP servers by the names their servers give them; `tools` matches by tool name any other tool with no dedicated category, and an unmatched tool falls to the default action (`ask` by default — so an unknown tool is asked about, not run). `ask_before_delete` (`true` by default) asks before deleting a file even where the `edit` rules allow it; `false` lets the `edit` rules decide deletes.
 
 **Protocol types** (`ServerRequest` → agent, `ServerEvent` → host):
 

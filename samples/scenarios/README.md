@@ -109,25 +109,26 @@ ironhive -p "시스템 정보를 수집하고 실행 중인 프로세스 목록�
 
 ## Permissions
 
-MCP 도구는 기본적으로 사용자 승인이 필요합니다. `.ironhive/permissions.yaml`로 규칙을 커스터마이즈할 수 있습니다:
+MCP 도구는 기본적으로 사용자 승인이 필요합니다. `~/.ironhive/config.yaml`의 `permissions:` 섹션으로 규칙을 커스터마이즈할 수 있습니다(저장소의 `.ironhive/permissions.yaml`은 이 규칙을 더 엄격하게만 할 수 있습니다):
 
 ```yaml
 # MCP 도구 권한 설정 예시
-mcpTools:
-  # help/get 명령은 읽기 전용이므로 자동 허용
-  - pattern: "*_help"
-    action: allow
-    reason: "Read-only help command"
-  - pattern: "*_get"
-    action: allow
-    reason: "Read-only query command"
-  # do 명령은 승인 필요 (기본값)
-  # 특정 위험 도구 차단
-  # - pattern: "*_dangerous_tool"
-  #   action: deny
-  #   reason: "Blocked for safety"
+permissions:
+  mcpTools:
+    # help/get 명령은 읽기 전용이므로 자동 허용
+    - pattern: "*_help"
+      action: allow
+      reason: "Read-only help command"
+    - pattern: "*_get"
+      action: allow
+      reason: "Read-only query command"
+    # do 명령은 승인 필요 (기본값)
+    # 특정 위험 도구 차단
+    # - pattern: "*_dangerous_tool"
+    #   action: deny
+    #   reason: "Blocked for safety"
 
-defaultAction: ask
+  defaultAction: ask
 ```
 
 ## Test Coverage

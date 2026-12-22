@@ -45,7 +45,7 @@ public sealed class ConfigurationManagerPermissionScopeTests : IDisposable
 
         var config = new ConfigurationManager(_dirs.ProjectRoot, _dirs.GlobalConfigPath).Load();
 
-        config.Permissions.Read.Should().ContainSingle().Which.Pattern.Should().Be("from-project-root");
+        config.Permissions.RestrictedBy!.Read.Should().ContainSingle().Which.Pattern.Should().Be("from-project-root");
         config.Permissions.WorkingDirectory.Should().Be(_dirs.ProjectRoot);
     }
 
@@ -58,6 +58,7 @@ public sealed class ConfigurationManagerPermissionScopeTests : IDisposable
         var config = new ConfigurationManager(_dirs.ProjectRoot, _dirs.GlobalConfigPath).Load();
 
         config.Permissions.Read.Should().BeEquivalentTo(PermissionConfig.CreateDefault().Read);
+        config.Permissions.RestrictedBy.Should().BeNull();
     }
 
     [Fact]

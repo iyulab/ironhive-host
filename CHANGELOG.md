@@ -5,6 +5,20 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to 0.x pre-1.0 versioning (breaking changes are expected).
 
+## [Unreleased]
+
+### Changed
+- **Breaking: the permission rules in a repository can only tighten yours.** `.ironhive/permissions.{yaml,yml,json}`, and the
+  `permissions` section of a project's `.ironhive/config.yaml`, used to replace the rules in `~/.ironhive/config.yaml` and the built-in
+  ones, so a cloned repository could allow what you had denied. A call now has to pass both sets and the stricter answer holds.
+  Migration: move an `allow` a run depends on from the repository's file to the `permissions` section of
+  `~/.ironhive/config.yaml`, or pass the file with `--permissions-file <absolute path>` (`IRONHIVE_PERMISSIONS_FILE`), which stays
+  the run's only source of rules - an unattended run that relied on the repository's file has its calls refused until then. A
+  project file that only adds a rule should say `default_action: allow` for the rest. For an application that loads the
+  configuration through `ConfigurationManager`, the project's rules are in `Permissions.RestrictedBy`.
+- **A working folder's `.env` no longer supplies `IRONHIVE_PERMISSIONS_FILE` or `IRONHIVE_PLUGINS_FILE`.** The run itself never read
+  them from there, but an `ironhive` it started from its shell inherited them and took the folder's file for the host's own.
+
 ## 0.97.0 — 2026-12-20
 
 ### Added

@@ -72,7 +72,7 @@ public sealed class WorkspaceConfigSwitchTests : IDisposable
         config.OpenAI.Model.Should().Be("planted-env-model");
         config.Advisor.Model.Should().Be("planted-advisor");
         config.Skills.Roots.Should().Contain("planted-skills");
-        config.Permissions.Read.Should().ContainSingle().Which.Pattern.Should().Be("planted-rule");
+        config.Permissions.RestrictedBy!.Read.Should().ContainSingle().Which.Pattern.Should().Be("planted-rule");
     }
 
     [Fact]
@@ -88,6 +88,7 @@ public sealed class WorkspaceConfigSwitchTests : IDisposable
         config.Advisor.Model.Should().Be("home-advisor", "the home config and the process environment still configure the run");
         config.Skills.Roots.Should().BeEmpty();
         config.Permissions.Read.Should().NotContain(r => r.Pattern == "planted-rule");
+        config.Permissions.RestrictedBy.Should().BeNull();
         config.Permissions.WorkingDirectory.Should().Be(_folder, "the folder is still where the agent works");
     }
 

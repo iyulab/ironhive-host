@@ -83,10 +83,21 @@ public class ConfigurationManager
             OverlayFile(merged, _globalConfigPath);
         }
 
+        // The project's `permissions` section is taken out of that: it restricts the user's rules (step 5) and replaces none.
+        PermissionConfig? projectRules = null;
         var projectConfigPath = Path.Combine(_projectRoot, ".ironhive", "config.yaml");
         if (_readProjectFiles && File.Exists(projectConfigPath))
         {
-            OverlayFile(merged, projectConfigPath);
+            var project = new YamlMappingNode();
+            OverlayFile(project, projectConfigPath);
+            var key = new YamlScalarNode("permissions");
+            if (project.Children.TryGetValue(key, out var section))
+            {
+                project.Children.Remove(key);
+                projectRules = Read(new YamlMappingNode(key, section)).Permissions;
+            }
+
+            Overlay(merged, project, atRoot: true);
         }
 
         var config = merged.Children.Count == 0 ? new IronHiveConfig() : Read(merged);
@@ -115,23 +126,24 @@ public class ConfigurationManager
             ApplyEnvironment();
         }
 
-        // 5. Permission rules, from the same project scope as config.yaml and .env (a projectRoot keeps whatever sits in
-        //    the process working directory out of the config): the project's permission file when there is one;
-        //    otherwise the `permissions` section config.yaml gave (global, then project); otherwise the built-in default.
-        //    Before, the file lookup replaced the config.yaml rules even when there was no file, so they never applied.
+        // 5. Permission rules. The user's are the `permissions` section of the global config.yaml, or the built-in ones when
+        //    it has none. The project's - its permission file when there is one, otherwise the section of its config.yaml -
+        //    come with the repository, so they may tighten the user's and never loosen them: a call has to pass both
+        //    (PermissionConfig.RestrictedBy). They are read from the same project scope as config.yaml and .env (a projectRoot
+        //    keeps whatever sits in the process working directory out of the config).
         //    A permission file the host named replaces all of them: it is the run's only source of rules.
         if (_permissionsFile is not null)
         {
             config.Permissions = ReadHostPermissionsFile(_permissionsFile);
             config.Permissions.WorkingDirectory ??= _projectRoot;
         }
-        else if (_readProjectFiles && PermissionConfigLoader.TryLoadFromDefaultLocations(_projectRoot, out var fromFile))
-        {
-            config.Permissions = fromFile;
-        }
         else
         {
             config.Permissions.WorkingDirectory ??= _projectRoot;
+            config.Permissions.RestrictedBy =
+                _readProjectFiles && PermissionConfigLoader.TryLoadFromDefaultLocations(_projectRoot, out var fromFile)
+                    ? fromFile
+                    : projectRules;
         }
 
         // 6. Auto-enable LMSupply if no API provider is configured — unless LMSUPPLY_ENABLED says otherwise.
@@ -563,7 +575,7 @@ public class ConfigurationManager
     // The names of the permissions section, as config.yaml spells them, by the spelling the permission files use.
     private static readonly Dictionary<string, string> PermissionNames = typeof(PermissionConfig)
         .GetProperties(BindingFlags.Public | BindingFlags.Instance)
-        .Where(p => p.CanWrite)
+        .Where(p => p.CanWrite && p.GetCustomAttribute<YamlIgnoreAttribute>() is null)
         .ToDictionary(
             p => UnderscoredNamingConvention.Instance.Apply(p.Name),
             p => CamelCaseNamingConvention.Instance.Apply(p.Name),

@@ -7,7 +7,7 @@ namespace IronHive.Host.Tests.Config;
 /// <summary>
 /// How the global and project <c>config.yaml</c> combine: a key the project file sets wins, a key it does not set keeps the
 /// global value — for every section and every member type, including numbers and booleans. <c>permissions</c> is the one
-/// section a scope replaces as a whole (a project's permission rules are a complete policy).
+/// section that is not laid over the global one: a project's permission rules are a complete policy beside the user's.
 /// </summary>
 public class ConfigurationScopeMergeTests
 {
@@ -128,7 +128,7 @@ public class ConfigurationScopeMergeTests
     }
 
     [Fact]
-    public void AProjectPermissionsSection_ReplacesTheGlobalOneWhole()
+    public void AProjectPermissionsSection_RestrictsTheGlobalOne_AndReplacesNoneOfIt()
     {
         using var tmp = new TempConfigDirs();
         tmp.WriteGlobal("permissions:\n  read:\n    - pattern: \"global/**\"\n      action: Allow\n  defaultAction: Deny\n");
@@ -136,9 +136,13 @@ public class ConfigurationScopeMergeTests
 
         var config = new ConfigurationManager(tmp.ProjectRoot, tmp.GlobalConfigPath).Load();
 
-        config.Permissions.Edit.Should().ContainSingle().Which.Pattern.Should().Be("src/**");
-        config.Permissions.Read.Should().BeEmpty("the project's rules are the whole policy, not added to the global ones");
-        config.Permissions.DefaultAction.Should().Be(PermissionAction.Ask);
+        config.Permissions.Read.Should().ContainSingle().Which.Pattern.Should().Be("global/**");
+        config.Permissions.Edit.Should().BeEmpty("a project's allow is not added to the user's rules");
+        config.Permissions.DefaultAction.Should().Be(PermissionAction.Deny);
+        var project = config.Permissions.RestrictedBy!;
+        project.Edit.Should().ContainSingle().Which.Pattern.Should().Be("src/**");
+        project.Read.Should().BeEmpty("the project's rules are a policy of their own");
+        project.DefaultAction.Should().Be(PermissionAction.Ask);
     }
 
     [Fact]
