@@ -5,7 +5,7 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to 0.x pre-1.0 versioning (breaking changes are expected).
 
-## [Unreleased]
+## 0.100.0 — 2026-12-23
 
 ### Added
 - **Hooks: your own programs and MCP tools run at the moments of a CLI session.** `~/.ironhive/hooks.json` (and a folder's `.ironhive/hooks.json`, after you approved it)
