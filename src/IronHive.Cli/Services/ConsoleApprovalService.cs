@@ -20,7 +20,7 @@ namespace IronHive.Cli.Services;
 /// pair of folders it goes between. A call whose path is not known, or on Windows is written with a stream name or a device
 /// prefix, and a search whose file pattern has a <c>..</c> segment, is asked every time and not offered the choice. For the
 /// shell it covers the one command that was shown, character for character: another command, or the same one with one more
-/// argument, is asked again, and a call that carries anything else than a command and a timeout is asked every time. Every other tool keeps one memory for the whole tool.
+/// argument, is asked again, and a call that carries anything else than a command, a timeout and whether it is left running is asked every time. Every other tool keeps one memory for the whole tool.
 /// </para>
 /// </remarks>
 public class ConsoleApprovalService : IHumanApprovalService
@@ -355,13 +355,18 @@ public class ConsoleApprovalService : IHumanApprovalService
             // A tool of another source under one of these names may take more than a command (a folder, an environment, the
             // command's own arguments): the command alone does not say what was approved, so such a call is asked every time.
             return Argument(arguments, "command") is { Length: > 0 } command
-                && arguments!.All(a => a.Value is null || a.Key is "command" or "timeoutMs")
-                ? new AlwaysScope($"command:{toolName}\0{command}", "Yes, always approve exactly this command")
+                && arguments!.All(a => a.Value is null || a.Key is "command" or "timeoutMs" or "background")
+                ? IsTrue(arguments!, "background")
+                    ? new AlwaysScope($"command:{toolName}\0background\0{command}", "Yes, always approve exactly this command in the background")
+                    : new AlwaysScope($"command:{toolName}\0{command}", "Yes, always approve exactly this command")
                 : null;
         }
 
         return new AlwaysScope($"tool:{toolName}", choice);
     }
+
+    private static bool IsTrue(IDictionary<string, object?> arguments, string name) =>
+        arguments.TryGetValue(name, out var value) && value?.ToString() is { } text && !text.Equals("false", StringComparison.OrdinalIgnoreCase);
 
     // The glob that picks a search's files may climb out of the folder the call is pointed at ("../**"). (The text
     // GrepFiles looks for is not a path.)

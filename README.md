@@ -185,7 +185,7 @@ the error itself. Keys are always present; a value that is not known is `null`.
 | `tool_call` | `id`, `name`, `arguments` | Once per call, complete (`arguments` is JSON-encoded) |
 | `tool_result` | `id`, `name`, `success`, `result` | When a tool finishes (`id` pairs it with its `tool_call`; `success` is `null` when the outcome is unknown) |
 | `done` | `session_id`, `stop_reason`, `duration_ms`, `tool_calls`, `refused_tool_calls`, `failed_tool_calls`, `usage` | Last line of a turn that ended - also one that stopped short (`stop_reason` is not `completed`, exit code 2 or 3) |
-| `error` | `error`, `error_kind`, `stop_reason`, `session_id` | Last line instead of `done`: a failure, `--timeout` or a cancellation. With no `start` before it when the run could not start (an option the parser refuses, an unknown `-r` id, a provider that cannot be used) |
+| `error` | `error`, `error_kind`, `stop_reason`, `session_id`, `usage` (of the model requests made before the cut, `null` when none reported it) | Last line instead of `done`: a failure, `--timeout` or a cancellation. With no `start` before it when the run could not start (an option the parser refuses, an unknown `-r` id, a provider that cannot be used) |
 
 **`sessions list --output json`** — an array (`[]` if empty), one object per session:
 
@@ -256,6 +256,7 @@ Options of `ironhive`, `ironhive -p` and `ironhive run`:
 | `--plan` | Start in planning mode (read-only exploration) |
 | `--dry-run` | Show what would be done without executing |
 | `--max-iterations <N>` | Model-call rounds allowed in a turn (overrides `chatBehavior.maximumIterationsPerRequest`) |
+| `--max-context-tokens <N>` | The model's context window, for a model the catalog does not know or a server started with a smaller one: a long run is kept within it (overrides `compaction.maxContextTokens`) |
 | `--max-output-tokens <N>` | Output tokens per model call (overrides `chatBehavior.maxOutputTokens`) |
 | `--reasoning-effort <LEVEL>` | How much the model reasons per call - `none`, `low`, `medium`, `high`, `extra_high` (overrides `chatBehavior.reasoningEffort`) |
 | `--tool-timeout <SECONDS>` | Longest one tool call may run (overrides `chatBehavior.toolCallTimeoutSeconds`) |
@@ -292,7 +293,7 @@ reading the answer:
   "tool_calls": 12, "refused_tool_calls": 2, "failed_tool_calls": 1,
   "calls": [ { "tool": "read_file", "outcome": "ok", "refusal_kind": null, "arguments": "{\"path\":\"a.txt\"}", "refusal": null },
              { "tool": "read_file", "outcome": "refused", "refusal_kind": "repeated_call", "arguments": "…", "refusal": "…" } ],
-  "thinking": null, "usage": { "input_tokens": 18342, "output_tokens": 1210, "total_tokens": 19552 },
+  "thinking": null, "usage": { "input_tokens": 18342, "output_tokens": 1210, "total_tokens": 19552, "cached_input_tokens": 15360 },
   "session_id": "…", "error": null, "error_kind": null }
 ```
 
@@ -301,7 +302,10 @@ withheld); `failed_tool_calls` counts tools that ran and failed. `calls` lists e
 `failed`, `refused`, `unknown` or `unfinished`, a refusal carries its `refusal_kind` and message, and `arguments` is cut
 to 300 characters (a tool's own result is not included). A run cut short — `--timeout`, a cancellation or an error —
 prints the same document with `error` set and `stop_reason` `"timeout"` | `"cancelled"` | `"error"`, holding the work done
-before the cut: the text streamed so far and every call that started, a call that never reported back as `unfinished`.
+before the cut: the text streamed so far and every call that started, a call that never reported back as `unfinished`, and
+in `usage` what its finished model requests used.
+In `usage`, `cached_input_tokens` and `cache_write_input_tokens` say how many of the `input_tokens` the provider read from and
+wrote to its prompt cache; each is left out when the provider does not report it, which is not the same as `0`.
 `error` is `null` on a turn that ended. With `stop_reason` `"error"`, `error_kind` says whose failure it was: `"provider"`
 (no response — connection, TLS, a body cut short — a 5xx, 408 or 429, a rate limit or billing refusal, an error sent inside
 the stream; running again later can succeed) or `"run"` (configuration, another 4xx, a context overflow, a defect); it is
@@ -657,7 +661,7 @@ Every provider block the CLI wires (`gpuStack`, `openai`, `anthropic`, `googleai
 | `googleai` | lowercase (acronym) |
 | `xai` | |
 | `ollama` | `enabled`, `endpoint` (default `http://localhost:11434`, with or without `/v1`), `model`; `carryToolImages`, `instructionsPlacement` — see `lmstudio`. Served through Ollama's OpenAI-compatible `/v1` surface; no key |
-| `lmstudio` | lowercase (acronym); `carryToolImages` (default off) — an image a tool returns (an MCP tool drawing a chart) is sent to the model in a user message after the tool results. These endpoints speak Chat Completions, whose tool messages hold text only, so without it the image is replaced by a note; turn it on for a vision model (llama-server with `--mmproj`, LM Studio, vLLM); `instructionsPlacement` (default `systemAppend`) — where a turn's own instructions go: `systemAppend` (end of the agent's prompt), `leadingUserTurn` (head of the turn's last user message — every chat template accepts it, and the prompt, tools and earlier turns stay in the server's prefix cache when only the instructions change) or `separateSystemMessage` (a second system message — Qwen 2.5/3 and Llama 3.x place it after the tools; Gemma 3, the DeepSeek-R1 distills and gpt-oss reject or drop it) |
+| `lmstudio` | lowercase (acronym); `carryToolImages` (default off) — an image a tool returns (an MCP tool drawing a chart) is sent to the model in a user message after the tool results. These endpoints speak Chat Completions, whose tool messages hold text only, so without it the image is replaced by a note; turn it on for a vision model (llama-server with `--mmproj`, LM Studio, vLLM) - `ReadFile` then shows the model an image file too; `instructionsPlacement` (default `systemAppend`) — where a turn's own instructions go: `systemAppend` (end of the agent's prompt), `leadingUserTurn` (head of the turn's last user message — every chat template accepts it, and the prompt, tools and earlier turns stay in the server's prefix cache when only the instructions change) or `separateSystemMessage` (a second system message — Qwen 2.5/3 and Llama 3.x place it after the tools; Gemma 3, the DeepSeek-R1 distills and gpt-oss reject or drop it) |
 | `openaiCompatible` | `endpoint` (with the version path, e.g. `http://gateway:8000/v1`), `model`, `apiKey` or `apiKeySource` (optional — leave both unset when the server needs none or a proxy adds it); `carryToolImages`, `instructionsPlacement` — see `lmstudio` |
 | `lmsupply` | lowercase (acronym) |
 | `permissions` | |
@@ -675,7 +679,7 @@ Every provider block the CLI wires (`gpuStack`, `openai`, `anthropic`, `googleai
 | `toolRetrieval` | `enabled` (default off), `maxTools` (default 10), `minRelevanceScore` (default 0.3), `minScoredSlots`, `alwaysInclude`, `stickyToolLimit` (0 = off; above 0 sends the tools a conversation already sent again unchanged until a request needs one they lack — keeps a prefix-cached server's prompt cache), `stickyChangeScore` (default 0.7 — the score a scored tool the held set lacks must reach to change it; pins, exact names and aliases always do) — when on, each request sends the model only the tools most relevant to the user's request (aliases and companion tools a tool declares count) instead of every built-in and MCP tool; CLI / `run --server` loops only |
 | `delegation` | `agentsDirectory` (default `agents`, relative to the working directory), `agents` (list of `name` · `provider` · `model` · `description` · `maxToolTurns`; empty = off), `maxDepth` (default 2), `maxConcurrent` (default 3) — each listed Ironbees agent (`agents/<name>/agent.yaml` + `system-prompt.md`) becomes a tool the working model can hand a task to. The `agent.yaml` needs a `model:` section (Ironbees refuses to load one without it); leave `deployment` out to run on the session's model. A delegated run calls its tools through the session's own approval path (permission rules, planning mode, the approval prompt) and spends the session budget; delegation tools are left out in planning mode; CLI / `run --server` loops only |
 | `skills` | `roots`, `enabled`, `exclude`, `maxMetadataCharacters` (default 12,000), `acceptUnknownFields` — off until `roots` names a directory (see **Skills**) |
-| `shell` | `environment.remove`, `environment.passthrough` — the commands the model runs through the shell tool (`ExecuteCommand`) do not see the provider API keys the host reads (`GPUSTACK_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GOOGLEAI_API_KEY`, `GOOGLE_API_KEY`, `XAI_API_KEY`, `OPENAI_COMPATIBLE_API_KEY` — `ConfigurationManager.ProviderCredentialVariables` — the variables the providers' `env:` key sources name, and the ones the loaded MCP plugins' `headerSources` read); `remove` hides more variables, `passthrough` keeps a listed one. Everything else (`PATH`, `HOME`, your own variables) is inherited. Hiding a variable does not confine the command — it can still read any file the host can |
+| `shell` | `backgroundCommands` (default on) — the model may leave a command running (`ExecuteCommand` with `background`), read what it prints (`ReadCommandOutput`) and stop it (`StopCommand`); what still runs is stopped when the CLI ends; `environment.remove`, `environment.passthrough` — the commands the model runs through the shell tool (`ExecuteCommand`) do not see the provider API keys the host reads (`GPUSTACK_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GOOGLEAI_API_KEY`, `GOOGLE_API_KEY`, `XAI_API_KEY`, `OPENAI_COMPATIBLE_API_KEY` — `ConfigurationManager.ProviderCredentialVariables` — the variables the providers' `env:` key sources name, and the ones the loaded MCP plugins' `headerSources` read); `remove` hides more variables, `passthrough` keeps a listed one. Everything else (`PATH`, `HOME`, your own variables) is inherited. Hiding a variable does not confine the command — it can still read any file the host can |
 
 ### What the CLI contacts
 
@@ -700,7 +704,8 @@ gpuStack:
 # .ironhive/config.yaml
 
 # Context compaction is active by default — long sessions compact history
-# instead of overflowing. Tune via the compaction section:
+# instead of overflowing, and a single long turn is kept under a window that is known
+# (makeRoomInsideTurn, default on). Tune via the compaction section:
 compaction:
   useTokenBasedCompaction: true
   protectRecentTokens: 40000     # most-recent tokens always kept
@@ -1106,7 +1111,7 @@ the stop waited for the approval timeout).
 | `FallbackServerEvent` | `fallback` | `Kind` (`retry`\|`fallback`\|`exhausted`), `Category`, `Message`, `ProviderIndex`, `TotalProviders`, `Attempt`, `MaxAttempts` |
 | `TextDeltaEvent` | `text_delta` | `Content` |
 | `AddendumEvent` | `addendum` | `Content` — a turn observer's note, at most once per turn, after the last `text_delta` and before `turn_end`; not the model's words, never in history |
-| `TurnEndEvent` | `turn_end` | `InputTokens?`, `OutputTokens?`, `TotalTokens?` (summed across every model round-trip in the turn; null when the provider reported no usage), `CachedInputTokens?`, `StopReason?` (`StopReasons`: `completed` · `output_limit` · `content_filter` · `tool_terminated` · `awaiting_host_tools` · `step_limit` · `wrapped_up` (the turn reached the step limit and was closed by the agent's `WrapUpAtStepLimit` request) · `cancelled` when the client cancelled it · `suspended` when the server stopped while the turn waited for an approval it keeps; null when the turn failed — a timeout is a failure, with an `error` before it), `DurationMs?`, `CostUsd?` (each round-trip priced at the model's TokenMeter catalog rates, cached input at the cache-read rate; null when the model has no catalog price or no usage was reported) |
+| `TurnEndEvent` | `turn_end` | `InputTokens?`, `OutputTokens?`, `TotalTokens?` (summed across every model round-trip in the turn; null when the provider reported no usage), `CachedInputTokens?`, `CacheWriteInputTokens?` (parts of the input; null when the provider does not report them), `StopReason?` (`StopReasons`: `completed` · `output_limit` · `content_filter` · `tool_terminated` · `awaiting_host_tools` · `step_limit` · `wrapped_up` (the turn reached the step limit and was closed by the agent's `WrapUpAtStepLimit` request) · `cancelled` when the client cancelled it · `suspended` when the server stopped while the turn waited for an approval it keeps; null when the turn failed — a timeout is a failure, with an `error` before it), `DurationMs?`, `CostUsd?` (each round-trip priced at the model's TokenMeter catalog rates, cached input at the cache-read rate; null when the model has no catalog price or no usage was reported) |
 | `ErrorEvent` | `error` | `Message` (for people; may be reworded), `Id?` (the `id` of the `list_sessions` / `read_session` request it answers, as the successful answer echoes it; a turn failure or an unreadable line answers no request and has none), `Code?` (for code to branch on — `ErrorCodes`: `context_limit` · `rate_limit` · `billing` · `auth` · `network` · `timeout` · `request_rejected` · `tool_execution` · `file_system` · `internal` · `unknown`, `unreadable_request` for a request line that was skipped, `not_processed` for a message the server stopped before running, and `start_failed` for a server that could not start its loop - its only event, then the process exits 1 with the same sentence on stderr, and for tools the client runs: `no_pending_host_tools` · `host_results_mismatch` · `host_tools_pending` · `invalid_host_tools`). The runners classify a failed turn with the agent's `IErrorRecoveryService` (`ErrorClassifier` on `AgentServerRunner`/`AgentHttpRunner`) |
 
 `IronHive.Host.Protocol` also declares `agent_selected` (`AgentSelectedEvent`), `plan_created`, `plan_step_started`,

@@ -5,6 +5,27 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to 0.x pre-1.0 versioning (breaking changes are expected).
 
+## [Unreleased]
+
+### Added
+- **The model can leave a command running.** `ExecuteCommand` takes `background=true` for a server or a watcher; `ReadCommandOutput` reads what it prints and
+  `StopCommand` stops it. What still runs is stopped when the CLI ends, also by SIGTERM or a second Ctrl+C. `shell.backgroundCommands: false` turns it off.
+- **`ReadFile` shows the model an image** (PNG, JPEG, GIF, WebP) with Anthropic, OpenAI and Gemini models that read images, and with a Chat Completions server
+  whose `carryToolImages` is on. A delegated agent is shown none.
+- **A long run no longer ends because one turn filled the window.** Near a window that is known, older tool results are masked and older conversation is compacted
+  inside the turn. `--max-context-tokens <N>` says the window of a model the catalog does not know; a local model's own window is used by itself.
+- **`usage` in the JSON output says what came from the prompt cache**: `cached_input_tokens` and `cache_write_input_tokens`, left out when the provider does not
+  report them. `TurnEndEvent` has `CacheWriteInputTokens`.
+- **A run that was cut short says what it used.** `usage` of a `--timeout`, a cancellation or an error holds the model requests that had finished; the last
+  `jsonl` line (`error`) has `usage` too.
+- `ToolImages.AreShown(client, modelId)`: whether an image that a tool returns reaches the model.
+
+### Changed
+- **Breaking: `TurnEndEvent.CachedInputTokens` is `0` when the provider reports that nothing came from its cache**, and null only when it reports nothing. It was null
+  in both cases. Migration: `CachedInputTokens ?? 0` where the two are the same to you.
+- **«Always approve» for a command in the background does not cover the same command in front**, and the other way round.
+- **`run --server` applies `--max-output-tokens`, `--max-iterations`, `--reasoning-effort` and `--tool-timeout`.** They were accepted and ignored.
+
 ## 0.101.0 — 2026-12-23
 
 ### Added

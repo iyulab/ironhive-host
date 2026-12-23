@@ -38,6 +38,60 @@ public class TurnEndBuilderTests
     }
 
     [Fact]
+    public void Build_ReportsWhatEachRequestCost_OnceAndAlsoWhenTheTurnWasCutShort()
+    {
+        AgentResponseChunk Request(long input) => new()
+        {
+            RequestUsage = new TokenUsage { InputTokens = input, OutputTokens = 10, CachedInputTokens = 100, CacheWriteInputTokens = 50 },
+        };
+        var whole = new TurnEndBuilder(Pricing);
+        whole.Add(Request(1000));
+        whole.Add(Request(2000));
+        whole.Add(new AgentResponseChunk { Usage = new TokenUsage { InputTokens = 3000, OutputTokens = 20, CachedInputTokens = 200, CacheWriteInputTokens = 100 } });
+        var cut = new TurnEndBuilder(Pricing);
+        cut.Add(Request(1000));
+        cut.Add(Request(2000));
+
+        foreach (var built in new[] { whole.Build(), cut.Build() })
+        {
+            built.InputTokens.Should().Be(3000);
+            built.OutputTokens.Should().Be(20);
+            built.CachedInputTokens.Should().Be(200);
+            built.CacheWriteInputTokens.Should().Be(100);
+            built.CostUsd.Should().BeGreaterThan(0);
+        }
+
+        cut.Build().CostUsd.Should().Be(whole.Build().CostUsd);
+    }
+
+    [Fact]
+    public void Build_AnAttemptThatFailedBeforeTheOneThatEnded_IsInTheTokensAndInTheCost()
+    {
+        var end = new TurnEndBuilder(Pricing);
+        end.Add(new AgentResponseChunk { RequestUsage = new TokenUsage { InputTokens = 1000, OutputTokens = 100 } });
+        end.Add(new AgentResponseChunk { RequestUsage = new TokenUsage { InputTokens = 2000, OutputTokens = 50 } });
+        end.Add(new AgentResponseChunk { Usage = new TokenUsage { InputTokens = 2000, OutputTokens = 50 } });
+
+        var built = end.Build();
+
+        built.InputTokens.Should().Be(3000);
+        built.OutputTokens.Should().Be(150);
+        built.CostUsd.Should().Be(0.0075m);
+    }
+
+    [Fact]
+    public void Build_CacheReadsNobodyReported_AreAbsent_AndReportedZeroIsZero()
+    {
+        var silent = new TurnEndBuilder();
+        silent.Add(new AgentResponseChunk { Usage = new TokenUsage { InputTokens = 10, OutputTokens = 1 } });
+        var none = new TurnEndBuilder();
+        none.Add(new AgentResponseChunk { Usage = new TokenUsage { InputTokens = 10, OutputTokens = 1, CachedInputTokens = 0 } });
+
+        silent.Build().CachedInputTokens.Should().BeNull();
+        none.Build().CachedInputTokens.Should().Be(0);
+    }
+
+    [Fact]
     public void Build_DurationCountsFromTheBuilder()
     {
         var clock = new FakeTimeProvider();

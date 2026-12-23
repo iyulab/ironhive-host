@@ -41,9 +41,21 @@ public sealed class DeclaredChatClientProvider : IChatClientProvider
     public Task<IChatClient> GetChatClientAsync(string? modelOverride = null, CancellationToken cancellationToken = default)
     {
         var model = string.IsNullOrWhiteSpace(modelOverride) ? _defaultModel : modelOverride;
-        return Task.FromResult(_clients.GetOrAdd(model, m => _keySource is null
-            ? ProviderClientFactory.Create(_declaration, m)
-            : ProviderClientFactory.Create(_declaration, m, _keySource)));
+        return Task.FromResult(_clients.GetOrAdd(model, m =>
+        {
+            var client = _keySource is null
+                ? ProviderClientFactory.Create(_declaration, m)
+                : ProviderClientFactory.Create(_declaration, m, _keySource);
+            return CarriesToolImages(m) ? ToolImages.Carrying(client) : client;
+        }));
+    }
+
+    // The model's own setting before the provider's, as ProviderClientFactory reads them.
+    private bool CarriesToolImages(string model)
+    {
+        ModelDeclaration? forModel = null;
+        _declaration.Models?.TryGetValue(model, out forModel);
+        return (forModel?.Settings?.CarryImageToolResultsAsUserMessage ?? _declaration.Settings?.CarryImageToolResultsAsUserMessage) == true;
     }
 
     /// <inheritdoc />

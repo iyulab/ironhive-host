@@ -71,12 +71,7 @@ public static class BuiltInTools
             ?? (oopsService is null ? null : new OopsFileWriteInterceptor(oopsService));
         var effective = fileToolOptions is null && interceptor is null
             ? null
-            : new IronHive.Agent.Tools.FileToolOptions
-            {
-                AllowedRoots = fileToolOptions?.AllowedRoots ?? [],
-                ReadRules = fileToolOptions?.ReadRules,
-                WriteInterceptor = interceptor
-            };
+            : (fileToolOptions ?? new IronHive.Agent.Tools.FileToolOptions()) with { WriteInterceptor = interceptor };
 
         var toolList = AgentBuiltInTools.GetAll(workingDirectory, effective, shellToolOptions);
 

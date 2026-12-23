@@ -12,6 +12,7 @@ using IronHive.Agent.Tracking;
 using IronHive.Host.Config;
 using IronHive.Host.Context;
 using IronHive.Host.Oops;
+using IronHive.Host.Providers;
 using IronHive.Host.Tools;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
@@ -22,7 +23,7 @@ namespace IronHive.Cli.Infrastructure;
 /// <summary>
 /// Factory for creating IAgentLoop instances with runtime configuration.
 /// </summary>
-public sealed partial class AgentLoopFactory : IHostAgentLoopFactory
+public sealed partial class AgentLoopFactory : IHostAgentLoopFactory, IDisposable
 {
     private readonly IChatClientFactory _clientFactory;
     private readonly IThinkingTurnManager _turnManager;
@@ -129,7 +130,10 @@ public sealed partial class AgentLoopFactory : IHostAgentLoopFactory
         _askUserHandler = askUserHandler;
         _askUserAvailable = askUserAvailable;
         // The shell tool's commands do not see the provider API keys this host reads unless the config keeps them.
-        _shellToolOptions = (shell ?? new ShellHostConfig()).ToToolOptions(() => _pluginCredentialVariables.Keys);
+        var shellConfig = shell ?? new ShellHostConfig();
+        _shellToolOptions = shellConfig.ToToolOptions(() => _pluginCredentialVariables.Keys)
+            with
+        { Background = shellConfig.BackgroundCommands ? _background : null };
         _chatBehavior = chatBehavior ?? new ChatBehaviorConfig();
         _delegation = delegation;
         _plainClients = plainClients;
@@ -171,13 +175,21 @@ public sealed partial class AgentLoopFactory : IHostAgentLoopFactory
             return options;
         }
 
-        return new FileToolOptions
-        {
-            AllowedRoots = options?.AllowedRoots ?? [],
-            WriteInterceptor = options?.WriteInterceptor,
-            ReadRules = new PermissionEvaluator(permissions).ToReadRules(),
-        };
+        return (options ?? new FileToolOptions()) with { ReadRules = new PermissionEvaluator(permissions).ToReadRules() };
     }
+
+    // What the model left running belongs to this process: it ends with it, however the run ends.
+    private readonly IronHive.Agent.Tools.BackgroundCommands _background = new();
+
+    /// <summary>Stops the commands the model left running in the background.</summary>
+    public void Dispose() => _background.Dispose();
+
+    // The model reads an image file when it can be shown one, unless the host decided that itself. A delegated agent uses the same
+    // tools with a client and model of its own, which are not known here: it is shown none.
+    private static FileToolOptions ShowingImages(FileToolOptions? options, IChatClient client, string? modelId) =>
+        options is { ReadsImages: not null }
+            ? options
+            : (options ?? new FileToolOptions()) with { ReadsImages = () => IronHive.Agent.Delegation.DelegationScope.AgentName is null && ToolImages.AreShown(client, modelId) };
 
     /// <inheritdoc />
     public Task<IAgentLoop> CreateAsync(CancellationToken cancellationToken = default)
@@ -203,11 +215,14 @@ public sealed partial class AgentLoopFactory : IHostAgentLoopFactory
         var workingDirectory = options.WorkingDirectory ?? Directory.GetCurrentDirectory();
         EnsurePermissionsJudgeTheToolsDirectory(workingDirectory);
 
+        var modelId = options.Model ?? chatClient.GetService<ChatClientMetadata>()?.DefaultModelId;
+
         // Create agent options with built-in tools (with oops versioning and web search support)
         // A list the loop reads every turn and that tools can be added to while it runs: an MCP server that connects after the
         // loop was built (McpToolSynchronizer) has its tools offered from the next turn on.
         var tools = new IronHive.Agent.Tools.LiveToolList(
-            BuiltInTools.GetAll(workingDirectory, _oopsService, _webSearchTool, _deepResearchTool, _fileToolOptions, _shellToolOptions));
+            BuiltInTools.GetAll(workingDirectory, _oopsService, _webSearchTool, _deepResearchTool,
+                ShowingImages(_fileToolOptions, chatClient, modelId), _shellToolOptions));
 
         // Agent Skills: the metadata reaches the instructions through the loader's contributor (registered
         // in the container); the bodies need this tool.
@@ -222,7 +237,6 @@ public sealed partial class AgentLoopFactory : IHostAgentLoopFactory
         // The usage budget is per session: a limiter an embedder registered is used as is; otherwise each loop gets its
         // own from the configured budget, so two server sessions do not spend one budget.
         var usageLimiter = _usageLimiter ?? CreateBudgetLimiter(_budget);
-        var modelId = options.Model ?? chatClient.GetService<ChatClientMetadata>()?.DefaultModelId;
 
         // The advisor: a stronger model the working model can consult. One tool per loop, so MaxCalls is per session.
         if (!string.IsNullOrWhiteSpace(_advisor?.Model))
@@ -268,6 +282,13 @@ public sealed partial class AgentLoopFactory : IHostAgentLoopFactory
         var contextManager = HostContextManagerFactory.Create(
             _compactionConfig, options.Model, InstructionContributorsFor(workingDirectory),
             await CreateHistorySummarizerAsync(cancellationToken));
+
+        // A provider that knows the window it was started with (local inference) says it; a configured one stays in force.
+        if (_compactionConfig?.MaxContextTokens is null
+            && chatClient.GetService<IContextSizeProvider>() is { MaxContextTokens: > 0 } sized)
+        {
+            contextManager.LearnContextWindow(sized.MaxContextTokens);
+        }
 
         // The tool that reads back a masked or shortened result is bound to this loop's manager.
         if (_chatBehavior.RetrieveToolResults)

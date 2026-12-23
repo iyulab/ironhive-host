@@ -183,6 +183,7 @@ public class IronHiveConfig
     /// </summary>
     public ShellHostConfig ShellForTools() => new()
     {
+        BackgroundCommands = Shell.BackgroundCommands,
         Environment = new()
         {
             Remove = [.. Shell.Environment.Remove, .. ProviderKeySource.EnvironmentVariables(this)],
@@ -198,6 +199,12 @@ public class ShellHostConfig
 {
     /// <summary>The environment of the commands the model runs.</summary>
     public ShellEnvironmentHostConfig Environment { get; set; } = new();
+
+    /// <summary>
+    /// Whether the model may leave a command running (<c>ExecuteCommand</c> with <c>background</c>, <c>ReadCommandOutput</c>,
+    /// <c>StopCommand</c>). What still runs is stopped when the process ends. Default <c>true</c>.
+    /// </summary>
+    public bool BackgroundCommands { get; set; } = true;
 
     /// <summary>
     /// The shell tool options these settings stand for: the provider API keys the host reads, plus

@@ -89,6 +89,10 @@ public abstract class OneShotSettings : CommandSettings
     [Description("Output tokens per model call (overrides chatBehavior.maxOutputTokens)")]
     public int? MaxOutputTokens { get; init; }
 
+    [CommandOption("--max-context-tokens <N>")]
+    [Description("The model's context window: long runs are kept within it (overrides compaction.maxContextTokens)")]
+    public int? MaxContextTokens { get; init; }
+
     [CommandOption("--reasoning-effort <LEVEL>")]
     [Description("How much the model reasons per call: none, low, medium, high, extra_high (overrides chatBehavior.reasoningEffort)")]
     public string? ReasoningEffort { get; init; }
@@ -145,6 +149,11 @@ public abstract class OneShotSettings : CommandSettings
         if (MaxOutputTokens is <= 0)
         {
             return ValidationResult.Error("--max-output-tokens must be a positive number.");
+        }
+
+        if (MaxContextTokens is <= 0)
+        {
+            return ValidationResult.Error("--max-context-tokens must be a positive number.");
         }
 
         if (ReasoningEffort is not null && !ReasoningEffortName.TryParse(ReasoningEffort, out _))

@@ -20,6 +20,7 @@ internal static class AgentRunSetup
         }
 
         config.ChatBehavior.MaxOutputTokens = settings.MaxOutputTokens ?? config.ChatBehavior.MaxOutputTokens;
+        config.Compaction.MaxContextTokens = settings.MaxContextTokens ?? config.Compaction.MaxContextTokens;
         config.ChatBehavior.ReasoningEffort = settings.ReasoningEffort ?? config.ChatBehavior.ReasoningEffort;
         config.ChatBehavior.MaximumIterationsPerRequest = settings.MaxIterations ?? config.ChatBehavior.MaximumIterationsPerRequest;
         config.ChatBehavior.ToolCallTimeoutSeconds = settings.ToolTimeoutSeconds ?? config.ChatBehavior.ToolCallTimeoutSeconds;

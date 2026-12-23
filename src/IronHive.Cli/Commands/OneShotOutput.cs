@@ -88,7 +88,7 @@ internal abstract class OneShotOutput(TextWriter stdout, bool showThinking)
             => Stdout.WriteLineAsync(RunOutcome.DoneLine(report, durationMs, SessionId));
 
         public override Task FailAsync(string stopReason, string error, string? errorKind, RunReport soFar, long durationMs)
-            => Stdout.WriteLineAsync(RunOutcome.ErrorLine(stopReason, error, errorKind, SessionId));
+            => Stdout.WriteLineAsync(RunOutcome.ErrorLine(stopReason, error, errorKind, SessionId, soFar));
 
         private Task WriteAsync(object record) => Stdout.WriteLineAsync(RunOutcome.Line(record));
     }

@@ -641,14 +641,16 @@ public static class ServiceCollectionExtensions
         {
             var gpuStack = CreateGpuStackConfig(config.GpuStack);
             return new IronhiveChatClientProvider(new OpenAICompatibleMessageGenerator(gpuStack.ToOpenAICompatible()), "gpustack",
-                config.GpuStack.Model!, new OpenAIModelFinder(gpuStack.ToOpenAI()));
+                config.GpuStack.Model!, new OpenAIModelFinder(gpuStack.ToOpenAI()),
+                gpuStack.CarryImageToolResultsAsUserMessage);
         },
         // Any Chat Completions server, named for the wire API; the key optional.
         ["openaiCompatible"] = () =>
         {
             var compatible = CreateOpenAICompatibleConfig(config.OpenAICompatible);
             return new IronhiveChatClientProvider(new OpenAICompatibleMessageGenerator(compatible), "openaiCompatible",
-                config.OpenAICompatible.Model!, new OpenAIModelFinder(compatible.ToOpenAI()));
+                config.OpenAICompatible.Model!, new OpenAIModelFinder(compatible.ToOpenAI()),
+                compatible.CarryImageToolResultsAsUserMessage);
         },
         // First-party OpenAI: the Responses API.
         ["openai"] = () =>
@@ -672,19 +674,20 @@ public static class ServiceCollectionExtensions
         ["xai"] = () =>
         {
             var xai = CreateXaiConfig(config.Xai);
-            return new IronhiveChatClientProvider(new OpenAICompatibleMessageGenerator(xai), "xai", config.Xai.Model!, new OpenAIModelFinder(xai.ToOpenAI()));
+            return new IronhiveChatClientProvider(new OpenAICompatibleMessageGenerator(xai), "xai", config.Xai.Model!, new OpenAIModelFinder(xai.ToOpenAI()),
+                xai.CarryImageToolResultsAsUserMessage);
         },
         ["ollama"] = () =>
         {
             var ollama = CreateOllamaConfig(config.Ollama);
             return new IronhiveChatClientProvider(new OpenAICompatibleMessageGenerator(ollama), "ollama", config.Ollama.Model!,
-                new OpenAIModelFinder(ollama.ToOpenAI()));
+                new OpenAIModelFinder(ollama.ToOpenAI()), ollama.CarryImageToolResultsAsUserMessage);
         },
         ["lmstudio"] = () =>
         {
             var lmStudio = CreateLMStudioConfig(config.LMStudio);
             return new IronhiveChatClientProvider(new OpenAICompatibleMessageGenerator(lmStudio), "lmstudio", config.LMStudio.Model!,
-                new OpenAIModelFinder(lmStudio.ToOpenAI()));
+                new OpenAIModelFinder(lmStudio.ToOpenAI()), lmStudio.CarryImageToolResultsAsUserMessage);
         },
     };
 

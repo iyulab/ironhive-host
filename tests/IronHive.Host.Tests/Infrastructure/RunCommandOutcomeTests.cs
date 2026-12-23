@@ -185,6 +185,48 @@ public sealed class RunCommandOutcomeTests
         json.GetProperty("duration_ms").GetInt64().Should().BeGreaterThanOrEqualTo(900);
     }
 
+    private static TokenUsage Cached(long input) => new() { InputTokens = input, OutputTokens = 10, CachedInputTokens = 60, CacheWriteInputTokens = 5 };
+
+    [Fact]
+    public async Task TheUsage_SaysWhatCameFromTheCache_AndLeavesOutWhatTheProviderDidNotReport()
+    {
+        var (command, loop, _) = Command();
+        Streams(loop, new AgentResponseChunk { RequestUsage = Cached(100) }, new AgentResponseChunk
+        {
+            Usage = Cached(100),
+            Turn = new TurnRecord { Content = "answer", StopReason = TurnStopReason.Completed, Usage = Cached(100) },
+        });
+        var (_, reported) = await RunJsonAsync(command, new RunCommand.Settings { Prompt = "task", Json = true });
+        var (other, silentLoop, _) = Command();
+        Streams(silentLoop, Final(TurnStopReason.Completed));
+        var (_, silent) = await RunJsonAsync(other, new RunCommand.Settings { Prompt = "task", Json = true });
+
+        var usage = reported.GetProperty("usage");
+        usage.GetProperty("input_tokens").GetInt64().Should().Be(100);
+        usage.GetProperty("cached_input_tokens").GetInt64().Should().Be(60);
+        usage.GetProperty("cache_write_input_tokens").GetInt64().Should().Be(5);
+        silent.GetProperty("usage").TryGetProperty("cached_input_tokens", out _).Should().BeFalse();
+        silent.GetProperty("usage").TryGetProperty("cache_write_input_tokens", out _).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("json")]
+    [InlineData("jsonl")]
+    public async Task ARunCutShort_SaysWhatItsRequestsUsed(string format)
+    {
+        var (command, loop, _) = Command();
+        StallsAfter(loop, new AgentResponseChunk { RequestUsage = Cached(100) }, new AgentResponseChunk { RequestUsage = Cached(200) });
+        using var stdout = new StringWriter();
+
+        await command.RunOnceAsync(new RunCommand.Settings { Prompt = "task", OutputFormat = format, TimeoutSeconds = 1 }, stdout, Ct);
+
+        var text = stdout.ToString();
+        var usage = JsonElement.Parse(format == "json" ? text : text.TrimEnd().Split('\n')[^1]).GetProperty("usage");
+        usage.GetProperty("input_tokens").GetInt64().Should().Be(300);
+        usage.GetProperty("output_tokens").GetInt64().Should().Be(20);
+        usage.GetProperty("cached_input_tokens").GetInt64().Should().Be(120);
+    }
+
     [Fact]
     public async Task ARunPastItsTimeout_ReportsTheWorkItDidBeforeTheCut()
     {
@@ -374,6 +416,24 @@ public sealed class RunCommandOutcomeTests
         await RunJsonAsync(command, new RunCommand.Settings { Prompt = "task", Json = true, MaxOutputTokens = 16384 });
 
         capWhenRun.Should().Be(16384);
+    }
+
+    [Fact]
+    public async Task MaxContextTokens_SetsTheWindow_BeforeTheLoopIsCreated()
+    {
+        var (command, loop, config) = Command();
+        config.Compaction.MaxContextTokens = 1_000;
+        int? windowWhenRun = null;
+        loop.RunStreamingAsync("task", Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            windowWhenRun = config.Compaction.MaxContextTokens;
+            return Replay([Final(TurnStopReason.Completed)], call.ArgAt<CancellationToken>(2));
+        });
+
+        await RunJsonAsync(command, new RunCommand.Settings { Prompt = "task", Json = true, MaxContextTokens = 262_144 });
+
+        windowWhenRun.Should().Be(262_144);
+        new RunCommand.Settings { Prompt = "task", MaxContextTokens = 0 }.Validate().Successful.Should().BeFalse();
     }
 
     [Theory]

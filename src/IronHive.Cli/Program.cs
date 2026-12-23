@@ -9,6 +9,9 @@ using Spectre.Console.Cli;
 // A program named without a folder is looked up on PATH only, not in the working folder (Windows)
 ProgramLookupHardening.Apply();
 
+// A signal that ends the process does it in order
+using var termination = TerminationSignals.ExitOrderly();
+
 // Redirected standard streams are UTF-8 whatever the console's code page is
 StandardStreams.UseUtf8WhenRedirected();
 

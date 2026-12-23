@@ -25,12 +25,13 @@ internal sealed class ConsoleInterrupt : IDisposable
 
     private void OnCancel(object? sender, ConsoleCancelEventArgs e)
     {
+        e.Cancel = true;
         if (Interlocked.Increment(ref _presses) > 1)
         {
-            return;
+            // Not the system's own end of the process: the commands the model left running are stopped on this way out.
+            Environment.Exit(RunOutcome.Cancelled);
         }
 
-        e.Cancel = true;
         Console.Error.WriteLine("Interrupting... (press Ctrl+C again to force exit)");
         _source.Cancel();
     }

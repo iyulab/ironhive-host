@@ -417,6 +417,7 @@ public sealed class HostToolTurns
             InputTokens = Sum(total.InputTokens, end.InputTokens),
             OutputTokens = Sum(total.OutputTokens, end.OutputTokens),
             CachedInputTokens = Sum(total.CachedInputTokens, end.CachedInputTokens),
+            CacheWriteInputTokens = Sum(total.CacheWriteInputTokens, end.CacheWriteInputTokens),
             DurationMs = Sum(total.DurationMs, end.DurationMs),
             CostUsd = total.CostUsd is { } a && end.CostUsd is { } b ? a + b : null,
         };

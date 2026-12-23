@@ -117,6 +117,8 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
 
     internal async Task<int> RunServerModeAsync(Settings settings, CancellationToken ct, TextWriter? startFailureStdout = null, TextWriter? startFailureStderr = null)
     {
+        AgentRunSetup.ApplyLimits(settings, _config);
+
         // Before the plugins connect (the loop factory below connects them: the plugin manager reads the handler's DeferAfter
         // then): with mcp.elicitation.deferAfterSeconds a tool call that holds its turn too long while the client answers a
         // server's question is released, and the bridge keeps the question open for its answer

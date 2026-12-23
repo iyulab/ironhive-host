@@ -38,6 +38,24 @@ public sealed class ServerStartFailureTests
     }
 
     [Fact]
+    public async Task The_command_lines_limits_apply_to_a_server_before_its_loop_is_created()
+    {
+        var config = new IronHiveConfig();
+        (int? Window, int? Output) seen = default;
+        var factory = Substitute.For<IHostAgentLoopFactory>();
+        factory.CreateWithPipelineAsync(Arg.Any<AgentLoopFactoryOptions>(), Arg.Any<CancellationToken>()).Returns<CreatedAgentLoop>(_ =>
+        {
+            seen = (config.Compaction.MaxContextTokens, config.ChatBehavior.MaxOutputTokens);
+            throw new InvalidOperationException("enough");
+        });
+
+        await new RunCommand(factory, config: config).RunServerModeAsync(
+            new RunCommand.Settings { Server = true, MaxContextTokens = 32_000, MaxOutputTokens = 900 }, Ct, new StringWriter(), new StringWriter());
+
+        seen.Should().Be((32_000, 900));
+    }
+
+    [Fact]
     public async Task A_provider_named_without_its_model_ends_the_server_with_an_error_event_that_names_what_is_missing()
     {
         var factory = Substitute.For<IHostAgentLoopFactory>();

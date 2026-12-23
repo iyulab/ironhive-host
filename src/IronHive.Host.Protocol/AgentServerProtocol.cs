@@ -499,6 +499,12 @@ public record TurnEndEvent(long? InputTokens = null, long? OutputTokens = null) 
     public long? CachedInputTokens { get; init; }
 
     /// <summary>
+    /// How many of <see cref="InputTokens"/> the provider wrote to its prompt cache; null when it reported none.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? CacheWriteInputTokens { get; init; }
+
+    /// <summary>
     /// Why the turn ended, when it ended without an error — one of the <see cref="StopReasons"/>: <c>completed</c>,
     /// <c>output_limit</c>, <c>content_filter</c>, <c>tool_terminated</c>, <c>awaiting_host_tools</c>, <c>step_limit</c>, or
     /// <c>cancelled</c> when the client cancelled it (<see cref="CancelRequest"/>). Null when the turn failed (an

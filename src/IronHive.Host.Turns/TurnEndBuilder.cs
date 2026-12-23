@@ -15,11 +15,13 @@ public sealed class TurnEndBuilder
     private readonly TokenMeter.ModelInfo? _pricing;
     private readonly TimeProvider _time;
     private readonly long _started;
-    private long _inputTokens;
-    private long _outputTokens;
-    private long _cachedInputTokens;
+    private TokenUsage? _usage;
     private decimal? _cost;
-    private bool _hasUsage;
+
+    // The requests of the turn that has not reported yet. Its report is their sum, and does not know those of an attempt that
+    // failed before it.
+    private TokenUsage? _requests;
+    private decimal? _requestsCost;
     private TurnStopReason? _stopReason;
 
     /// <summary>Starts a turn's end; its duration counts from here.</summary>
@@ -40,15 +42,19 @@ public sealed class TurnEndBuilder
     {
         ArgumentNullException.ThrowIfNull(chunk);
 
-        if (chunk.Usage is not null)
+        // Priced per request where the stream reports each: a long-context tier is decided by one request's prompt, not by the
+        // turn's sum.
+        if (chunk.RequestUsage is { } request)
         {
-            // Each round trip's final chunk carries that round trip's own usage: tool-calling turns make several.
-            _inputTokens += chunk.Usage.InputTokens;
-            _outputTokens += chunk.Usage.OutputTokens;
-            _cachedInputTokens += chunk.Usage.CachedInputTokens;
-            _hasUsage = true;
-            // Priced per round trip: a long-context tier is decided by one request's prompt, not the turn's sum
-            _cost = _cost is { } sum && chunk.Usage.CostAt(_pricing) is { } roundCost ? sum + roundCost : null;
+            _requestsCost = _requests is null ? request.CostAt(_pricing) : _requestsCost + request.CostAt(_pricing);
+            _requests = Sum(_requests, request);
+        }
+
+        if (chunk.Usage is { } usage)
+        {
+            _cost += _requests is null ? usage.CostAt(_pricing) : _requestsCost;
+            _usage = Sum(_usage, _requests ?? usage);
+            _requests = null;
         }
 
         if (chunk.Turn is not null)
@@ -60,13 +66,19 @@ public sealed class TurnEndBuilder
     /// <summary>The turn's end as the chunks added so far describe it.</summary>
     public TurnEndEvent Build()
     {
-        var end = _hasUsage ? new TurnEndEvent(_inputTokens, _outputTokens) : new TurnEndEvent();
+        // A turn cut short has requests nothing summed up: they were made and are paid for.
+        var usage = Sum(_usage, _requests);
+        var cost = _requests is null ? _cost : _cost + _requestsCost;
+        var end = usage is null ? new TurnEndEvent() : new TurnEndEvent(usage.InputTokens, usage.OutputTokens);
         return end with
         {
-            CachedInputTokens = _hasUsage && _cachedInputTokens > 0 ? _cachedInputTokens : null,
+            CachedInputTokens = usage?.CachedInputTokens,
+            CacheWriteInputTokens = usage?.CacheWriteInputTokens,
             StopReason = _stopReason is { } reason ? TurnWireNames.Of(reason) : null,
             DurationMs = (long)_time.GetElapsedTime(_started).TotalMilliseconds,
-            CostUsd = _hasUsage ? _cost : null,
+            CostUsd = usage is null ? null : cost,
         };
     }
+
+    private static TokenUsage? Sum(TokenUsage? a, TokenUsage? b) => a is null ? b : b is null ? a : a + b;
 }

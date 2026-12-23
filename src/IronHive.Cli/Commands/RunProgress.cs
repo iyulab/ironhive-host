@@ -15,7 +15,9 @@ internal sealed class RunProgress
     private readonly List<(string Id, StringBuilder Name, StringBuilder Arguments)> _started = [];
     private readonly Dictionary<string, ToolCallResult> _finished = new(StringComparer.Ordinal);
     private readonly List<ToolCallResult> _finishedWithoutId = [];
+    // Usage of the turns that ended, and of the requests of the one that has not: a turn's final report is their sum.
     private TokenUsage? _usage;
+    private TokenUsage? _requests;
 
     /// <summary>The completed turn, once the final chunk arrived; <c>null</c> while the turn is running or after it was cut.</summary>
     public RunReport? Completed { get; private set; }
@@ -67,17 +69,16 @@ internal sealed class RunProgress
             }
         }
 
+        if (chunk.RequestUsage is { } request)
+        {
+            _requests = Sum(_requests, request);
+        }
+
         if (chunk.Usage is { } usage)
         {
             // One report per turn; a run that hooks sent back to work has several.
-            _usage = _usage is { } before
-                ? new TokenUsage
-                {
-                    InputTokens = before.InputTokens + usage.InputTokens,
-                    OutputTokens = before.OutputTokens + usage.OutputTokens,
-                    CachedInputTokens = before.CachedInputTokens + usage.CachedInputTokens,
-                }
-                : usage;
+            _usage = Sum(_usage, _requests ?? usage);
+            _requests = null;
         }
 
         if (chunk.Turn is { } turn)
@@ -90,6 +91,8 @@ internal sealed class RunProgress
                 turn.Usage ?? _usage);
         }
     }
+
+    private static TokenUsage? Sum(TokenUsage? a, TokenUsage? b) => a is null ? b : b is null ? a : a + b;
 
     /// <summary>
     /// The turn as far as it got: the text streamed so far, every call that started in the order it started — with its
@@ -110,7 +113,7 @@ internal sealed class RunProgress
         calls.AddRange(_finished.Values.Where(r => _started.All(s => s.Id != r.CallId)));
 
         var thinking = _thinking.Length > 0 ? new ThinkingContent { Content = _thinking.ToString() } : null;
-        return new RunReport(_text.ToString(), StopReason: null, calls, thinking, _usage, Unfinished: [.. _started.Select(s => s.Id).Where(id => !_finished.ContainsKey(id))]);
+        return new RunReport(_text.ToString(), StopReason: null, calls, thinking, Sum(_usage, _requests), Unfinished: [.. _started.Select(s => s.Id).Where(id => !_finished.ContainsKey(id))]);
     }
 }
 

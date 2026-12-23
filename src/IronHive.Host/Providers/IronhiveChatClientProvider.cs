@@ -17,6 +17,7 @@ public sealed class IronhiveChatClientProvider : IChatClientProvider, IDisposabl
     private readonly string _providerName;
     private readonly string _defaultModel;
     private readonly IModelFinder? _catalog;
+    private readonly bool _carriesToolImages;
     private readonly ConcurrentDictionary<string, IChatClient> _clientCache = new();
     private bool _disposed;
 
@@ -25,7 +26,24 @@ public sealed class IronhiveChatClientProvider : IChatClientProvider, IDisposabl
         string providerName,
         string defaultModel,
         IModelFinder? catalog = null)
+        : this(generator, providerName, defaultModel, catalog, carriesToolImages: false)
     {
+    }
+
+    /// <param name="generator">The provider's generator.</param>
+    /// <param name="providerName">The name the provider is chosen by.</param>
+    /// <param name="defaultModel">The model used when none is chosen.</param>
+    /// <param name="catalog">Lists the provider's models.</param>
+    /// <param name="carriesToolImages">Whether a Chat Completions generator is configured to send tool images in a user message
+    /// (see <see cref="ToolImages"/>); the other wires carry them and need no word.</param>
+    public IronhiveChatClientProvider(
+        IMessageGenerator generator,
+        string providerName,
+        string defaultModel,
+        IModelFinder? catalog,
+        bool carriesToolImages)
+    {
+        _carriesToolImages = carriesToolImages;
         _generator = generator ?? throw new ArgumentNullException(nameof(generator));
         _providerName = providerName ?? throw new ArgumentNullException(nameof(providerName));
         _defaultModel = defaultModel ?? throw new ArgumentNullException(nameof(defaultModel));
@@ -43,8 +61,9 @@ public sealed class IronhiveChatClientProvider : IChatClientProvider, IDisposabl
     {
         var model = modelOverride ?? _defaultModel;
 
-        var client = _clientCache.GetOrAdd(model, m =>
-            new ChatClientAdapter(_generator, m));
+        var client = _clientCache.GetOrAdd(model, m => _carriesToolImages
+            ? ToolImages.Carrying(new ChatClientAdapter(_generator, m))
+            : new ChatClientAdapter(_generator, m));
 
         return Task.FromResult(client);
     }

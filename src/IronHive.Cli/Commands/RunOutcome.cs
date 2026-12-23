@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using IronHive.Abstractions.Exceptions;
 using IronHive.Agent.Loop;
 
@@ -125,18 +126,29 @@ internal static class RunOutcome
         });
     }
 
-    /// <summary>The last <c>jsonl</c> record of a run that failed, was cut short, or did not start.</summary>
-    public static string ErrorLine(string stopReason, string error, string? errorKind, string? sessionId)
-        => Line(new { type = "error", error, error_kind = errorKind, stop_reason = stopReason, session_id = sessionId });
+    /// <summary>
+    /// The last <c>jsonl</c> record of a run that failed, was cut short, or did not start - with what the model requests it
+    /// made had used, when it made any that reported it.
+    /// </summary>
+    public static string ErrorLine(string stopReason, string error, string? errorKind, string? sessionId, RunReport? soFar = null)
+        => Line(new { type = "error", error, error_kind = errorKind, stop_reason = stopReason, session_id = sessionId, usage = soFar is null ? null : UsageOf(soFar) });
 
     private static (int Calls, int Refused, int Failed) CountsOf(RunReport report) => (
         report.ToolCalls.Count,
         report.ToolCalls.Count(c => c.RefusalKind is not null),
         report.ToolCalls.Count(c => c.Success == false && c.RefusalKind is null));
 
-    private static object? UsageOf(RunReport report) => report.Usage is { } usage
-        ? new { input_tokens = usage.InputTokens, output_tokens = usage.OutputTokens, total_tokens = usage.TotalTokens }
+    private static UsageRecord? UsageOf(RunReport report) => report.Usage is { } usage
+        ? new UsageRecord(usage.InputTokens, usage.OutputTokens, usage.TotalTokens, usage.CachedInputTokens, usage.CacheWriteInputTokens)
         : null;
+
+    // The two parts of the input are absent, not zero, when the provider does not report them.
+    private sealed record UsageRecord(
+        [property: JsonPropertyName("input_tokens")] long InputTokens,
+        [property: JsonPropertyName("output_tokens")] long OutputTokens,
+        [property: JsonPropertyName("total_tokens")] long TotalTokens,
+        [property: JsonPropertyName("cached_input_tokens"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? CachedInputTokens,
+        [property: JsonPropertyName("cache_write_input_tokens"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? CacheWriteInputTokens);
 
     private static string Document(string? error, string? errorKind, string stopReason, RunReport report, long durationMs, bool showThinking, string? sessionId)
     {

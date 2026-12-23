@@ -163,14 +163,7 @@ internal sealed class HookTurns(HookRunner hooks)
         Content = Joined(first.Content, second.Content),
         ToolCalls = [.. first.ToolCalls, .. second.ToolCalls],
         Messages = [.. first.Messages, .. second.Messages],
-        Usage = first.Usage is { } a && second.Usage is { } b
-            ? new TokenUsage
-            {
-                InputTokens = a.InputTokens + b.InputTokens,
-                OutputTokens = a.OutputTokens + b.OutputTokens,
-                CachedInputTokens = a.CachedInputTokens + b.CachedInputTokens,
-            }
-            : first.Usage ?? second.Usage,
+        Usage = first.Usage is { } a && second.Usage is { } b ? a + b : first.Usage ?? second.Usage,
         ThinkingContent = first.ThinkingContent is { } earlier && second.ThinkingContent is { } later
             ? new ThinkingContent
             {
