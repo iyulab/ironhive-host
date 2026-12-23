@@ -5,7 +5,7 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to 0.x pre-1.0 versioning (breaking changes are expected).
 
-## [Unreleased]
+## 0.102.0 — 2026-12-23
 
 ### Added
 - **The model can leave a command running.** `ExecuteCommand` takes `background=true` for a server or a watcher; `ReadCommandOutput` reads what it prints and
@@ -25,6 +25,9 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
   in both cases. Migration: `CachedInputTokens ?? 0` where the two are the same to you.
 - **«Always approve» for a command in the background does not cover the same command in front**, and the other way round.
 - **`run --server` applies `--max-output-tokens`, `--max-iterations`, `--reasoning-effort` and `--tool-timeout`.** They were accepted and ignored.
+
+### Dependencies
+- Re-pinned sibling package(s) `IronHive.Agent` 0.101.0 -> 0.102.0, `IronHive.Agent.Ironbees` 0.101.0 -> 0.102.0, `IronHive.DeepResearch` 0.101.0 -> 0.102.0.
 
 ## 0.101.0 — 2026-12-23
 
