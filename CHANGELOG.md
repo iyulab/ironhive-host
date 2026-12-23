@@ -5,7 +5,7 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to 0.x pre-1.0 versioning (breaking changes are expected).
 
-## [Unreleased]
+## 0.101.0 — 2026-12-23
 
 ### Added
 - **`ironhive plugin install`: a plugin published for Claude Code is installed as it is.** Its MCP servers, hooks and skills are used in every folder, by the chat, `run`,
@@ -16,6 +16,13 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
 ### Security
 - **A folder's `.env` sets `SSH_ASKPASS`, `SSH_ASKPASS_REQUIRE`, `SUDO_ASKPASS`, `TMP`, `TEMP` and `TMPDIR` only when you approve it.** The first three name a program that git
   and ssh start to ask for a password; the others move the files programs put aside.
+
+### Fixed
+- **A run without a terminal can read its skills.** `run`, `-p` and `run --server` listed the skills to the model and then refused the call that reads one, because
+  nobody was there to approve it. Reading a skill needs no approval now; what the skill asks for is still judged tool by tool.
+
+### Dependencies
+- Re-pinned sibling package(s) `IronHive.Agent` 0.100.0 -> 0.101.0, `IronHive.Agent.Ironbees` 0.100.0 -> 0.101.0, `IronHive.DeepResearch` 0.100.0 -> 0.101.0.
 
 ## 0.100.0 — 2026-12-23
 
