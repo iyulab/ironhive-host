@@ -271,6 +271,8 @@ public sealed class ProjectSettingApprovalTests : IDisposable
     [InlineData("OPENAI_SOMETHING_NEW", true)]
     [InlineData("https_proxy", true)]
     [InlineData("LD_PRELOAD", true)]
+    [InlineData("SSH_ASKPASS", true)]
+    [InlineData("TMPDIR", true)]
     [InlineData("OTEL_EXPORTER_OTLP_ENDPOINT", true)]
     [InlineData("XDG_DATA_HOME", true)]
     [InlineData("XDG_CACHE_HOME", true)]

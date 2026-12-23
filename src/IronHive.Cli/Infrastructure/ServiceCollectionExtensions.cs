@@ -95,10 +95,16 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddIronHiveServices(this IServiceCollection services, WorkspaceConfigPolicy workspace)
     {
         ArgumentNullException.ThrowIfNull(workspace);
-        services.AddSingleton(workspace);
-        // Load configuration (config.yaml, 4-scope merge; migrate legacy settings.json once)
         // ~/.ironhive, or the folder IRONHIVE_HOME names (a relative value fails the start here)
         var home = IronHiveHome.Resolve();
+        workspace = workspace.WithInstalled(home, Directory.GetCurrentDirectory());
+        foreach (var problem in workspace.Installed.Problems)
+        {
+            Console.Error.WriteLine(Services.ApprovalArguments.Visible(problem));
+        }
+
+        services.AddSingleton(workspace);
+        // Load configuration (config.yaml, 4-scope merge; migrate legacy settings.json once)
         var globalConfigPath = Path.Combine(home, "config.yaml");
         var projectRoot = Directory.GetCurrentDirectory();
         var legacySettingsPath = Path.Combine(home, "settings.json");
@@ -219,14 +225,16 @@ public static class ServiceCollectionExtensions
         // Note: IAgentLoop is obtained via IAgentLoopFactory.CreateAsync() at runtime
         // This avoids synchronous blocking during DI resolution
 
-        // Agent Skills from config.yaml `skills:` — the loader and its instruction contributor. The loop factory
-        // adds the load_skill tool. Nothing is registered while no root is configured.
-        if (config.Skills.Roots.Count > 0)
+        // Agent Skills from config.yaml `skills:` and the installed plugins — the loader and its instruction contributor. The loop
+        // factory adds the load_skill tool. Nothing is registered while there is neither.
+        if (config.Skills.Roots.Count > 0 || workspace.Installed.Bundles.Any(bundle => bundle.Skills.Count > 0))
         {
             // A relative root is the working folder's; a run that does not read the folder as configuration keeps only the
             // roots under the home directory or given absolutely.
-            services.AddAgentSkills(config.Skills.ToSkillsConfig(
+            var skills = workspace.Installed.Skills(config.Skills.ToSkillsConfig(
                 Directory.GetCurrentDirectory(), allowRelativeRoots: !workspace.SkipsWorkingFolder));
+            services.AddSingleton(skills);
+            services.AddSingleton(skills.Contributor);
         }
 
         // Register the loop factory for runtime model/provider selection. The host-side interface

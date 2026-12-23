@@ -119,6 +119,11 @@ internal static class HookProcess
         start.Environment["IRONHIVE_PROJECT_DIR"] = folder;
         // The name hook scripts written for Claude Code read.
         start.Environment["CLAUDE_PROJECT_DIR"] = folder;
+        foreach (var (name, value) in hook.Environment ?? new Dictionary<string, string>())
+        {
+            start.Environment[name] = value;
+        }
+
         if (OperatingSystem.IsWindows())
         {
             // A program named without a folder is looked up on PATH only, as in the shell tool.

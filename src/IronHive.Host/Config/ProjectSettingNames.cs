@@ -77,10 +77,14 @@ internal static class ProjectSettingNames
 
         // Where a program is found and what a shell runs first.
         "PATH", "PATHEXT", "PSMODULEPATH", "COMSPEC", "SHELL", "BASH_ENV", "ENV", "ZDOTDIR", "PROMPT_COMMAND", "PS4", "IFS",
+        "SSH_ASKPASS", "SSH_ASKPASS_REQUIRE", "SUDO_ASKPASS",
         "EDITOR", "VISUAL", "PAGER", "LESSOPEN", "LESSCLOSE", "BROWSER",
 
         // Where programs read the user's own settings.
         "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "CURL_HOME",
+
+        // Where programs put files they read again, some of them to run.
+        "TMP", "TEMP", "TMPDIR",
     };
 
     /// <summary>Whether a <c>.env</c> variable of this name is used only when approved. The case of the name does not matter.</summary>

@@ -63,6 +63,31 @@ internal static class CliApp
             .WithExample("mcp", "login", "<server>")
             .WithExample("mcp", "logout", "<server>");
 
+        config.AddBranch("plugin", plugin =>
+        {
+            plugin.SetDescription("Install plugins: MCP servers, hooks and skills in one bundle, in the layout of Claude Code");
+            plugin.AddCommand<PluginInstallCommand>("install")
+                .WithDescription("Install a plugin from a git repository, a folder or a marketplace")
+                .WithExample("plugin", "install", "owner/repo")
+                .WithExample("plugin", "install", "https://git.example.com/tools.git", "--ref", "v1.2.0", "--path", "clients/agent")
+                .WithExample("plugin", "install", "deploy@company", "--config", "server_url=https://deploy.example.com");
+            plugin.AddCommand<PluginListCommand>("list")
+                .WithDescription("Show the installed plugins and what each brings");
+            plugin.AddCommand<PluginUpdateCommand>("update")
+                .WithDescription("Bring one plugin, or all, to what its source holds now")
+                .WithExample("plugin", "update")
+                .WithExample("plugin", "update", "deploy");
+            plugin.AddCommand<PluginConfigureCommand>("configure")
+                .WithDescription("Change the values a plugin asked for")
+                .WithExample("plugin", "configure", "deploy", "server_url=https://deploy.example.com");
+            plugin.AddCommand<PluginRemoveCommand>("remove")
+                .WithDescription("Remove a plugin with everything it brought");
+            plugin.AddCommand<PluginMarketplaceCommand>("marketplace")
+                .WithDescription("List, add or remove marketplaces: repositories that list plugins")
+                .WithExample("plugin", "marketplace", "add", "owner/repo")
+                .WithExample("plugin", "marketplace", "remove", "company");
+        });
+
         config.AddCommand<SessionsCommand>("sessions")
             .WithDescription("List and manage conversation sessions")
             .WithExample("sessions")

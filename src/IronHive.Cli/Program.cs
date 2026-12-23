@@ -28,14 +28,20 @@ try
         requests => WorkspaceTrustPrompt.Ask(folder, requests),
         Console.Error);
     // Whether the working folder configures this run is decided here, once, before the container assembles the configuration.
-    services.AddIronHiveServices(WorkspaceConfigPolicy.From(
-        args,
-        Environment.GetEnvironmentVariable(WorkspaceConfigPolicy.EnvironmentVariable),
-        Environment.GetEnvironmentVariable(WorkspaceConfigPolicy.PluginsFileEnvironmentVariable),
-        Environment.GetEnvironmentVariable(WorkspaceConfigPolicy.PermissionsFileEnvironmentVariable))
-        .WithTrust(trust));
+    // `plugin` runs git and changes what every run uses: no folder and no configuration has a say in it, and it works when a
+    // plugin or the configuration keeps everything else from starting.
+    var runsAgent = args is not ["plugin", ..];
+    if (runsAgent)
+    {
+        services.AddIronHiveServices(WorkspaceConfigPolicy.From(
+            args,
+            Environment.GetEnvironmentVariable(WorkspaceConfigPolicy.EnvironmentVariable),
+            Environment.GetEnvironmentVariable(WorkspaceConfigPolicy.PluginsFileEnvironmentVariable),
+            Environment.GetEnvironmentVariable(WorkspaceConfigPolicy.PermissionsFileEnvironmentVariable))
+            .WithTrust(trust));
+    }
 
-    var registrar = new TypeRegistrar(services);
+    var registrar = new TypeRegistrar(services, runsAgent);
     var app = new CommandApp<DefaultCommand>(registrar);
 
     // Get version from assembly (set by Directory.Build.props)

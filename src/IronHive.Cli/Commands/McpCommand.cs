@@ -148,9 +148,7 @@ internal static class McpSignInActions
 
         foreach (var (name, config) in http)
         {
-            // Scheme, host, port and path only: a URL can carry a credential before the host or in its query.
-            var url = new Uri(config.Url!);
-            var shown = new UriBuilder(url.Scheme, url.Host, url.Port, url.AbsolutePath).Uri.AbsoluteUri;
+            var shown = Shown(config.Url!);
             var state = config.Headers is { Count: > 0 } || config.HeaderSources is { Count: > 0 }
                 ? (config.OAuth is null ? "uses its own headers" : SignedIn(tokenDirectory, config))
                 : SignedIn(tokenDirectory, config);
@@ -158,6 +156,13 @@ internal static class McpSignInActions
         }
 
         return 0;
+    }
+
+    /// <summary>An address without what can be a credential in it: scheme, host, port and path only.</summary>
+    internal static string Shown(string address)
+    {
+        var url = new Uri(address);
+        return new UriBuilder(url.Scheme, url.Host, url.Port, url.AbsolutePath).Uri.AbsoluteUri;
     }
 
     internal static int Unknown(string action, TextWriter error)

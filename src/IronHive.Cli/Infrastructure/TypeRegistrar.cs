@@ -9,10 +9,19 @@ namespace IronHive.Cli.Infrastructure;
 public sealed class TypeRegistrar : ITypeRegistrar
 {
     private readonly IServiceCollection _services;
+    private readonly bool _runsAgent;
 
     public TypeRegistrar(IServiceCollection services)
+        : this(services, runsAgent: true)
+    {
+    }
+
+    /// <param name="services">What the commands are given.</param>
+    /// <param name="runsAgent">False for a command that needs none of the agent's services.</param>
+    internal TypeRegistrar(IServiceCollection services, bool runsAgent)
     {
         _services = services;
+        _runsAgent = runsAgent;
     }
 
     public void Register(Type service, Type implementation)
@@ -35,7 +44,10 @@ public sealed class TypeRegistrar : ITypeRegistrar
         var provider = _services.BuildServiceProvider();
 
         // Validate critical services early to provide better error messages
-        ValidateCriticalServices(provider);
+        if (_runsAgent)
+        {
+            ValidateCriticalServices(provider);
+        }
 
         return new TypeResolver(provider);
 

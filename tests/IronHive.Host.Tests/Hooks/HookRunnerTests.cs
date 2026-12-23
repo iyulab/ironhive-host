@@ -244,6 +244,19 @@ public sealed class HookRunnerTests : IDisposable
     }
 
     [Fact]
+    public async Task AServersName_IsAlsoWrittenAsItIsInAToolsName()
+    {
+        var servers = Substitute.For<IMcpPluginManager>();
+        servers.ConnectedPlugins.Returns(["plugin:hub:hub"]);
+        servers.IsMcpTool("brief").Returns(true);
+        servers.GetToolsAsync("plugin:hub:hub", Arg.Any<CancellationToken>()).Returns(
+            [Microsoft.Extensions.AI.AIFunctionFactory.Create(() => 1, "brief")]);
+
+        (await _folder.Runner("""{"hooks": {}}""", servers).NamesOfAsync("brief", Ct))
+            .Should().Equal("mcp__plugin:hub:hub__brief", "mcp__plugin_hub_hub__brief", "brief");
+    }
+
+    [Fact]
     public async Task AServerThatDoesNotListItsTools_IsStillTheOneAGuardNames()
     {
         var servers = Servers();

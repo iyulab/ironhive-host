@@ -1,6 +1,7 @@
 using IronHive.Agent.Mcp;
 using IronHive.Agent.Permissions;
 using IronHive.Cli.Hooks;
+using IronHive.Cli.Plugins;
 
 namespace IronHive.Cli.Infrastructure;
 
@@ -43,9 +44,10 @@ public sealed class WorkspaceConfigPolicy
     /// <summary>The environment variable with the same meaning as <see cref="PermissionsFileOptionName"/>, for every command.</summary>
     public const string PermissionsFileEnvironmentVariable = "IRONHIVE_PERMISSIONS_FILE";
 
-    private WorkspaceConfigPolicy(bool skipsWorkingFolder, string? pluginsFile = null, string? permissionsFile = null, WorkspaceTrust? trust = null)
+    private WorkspaceConfigPolicy(bool skipsWorkingFolder, string? pluginsFile = null, string? permissionsFile = null, WorkspaceTrust? trust = null, PluginSet? installed = null)
     {
         Trust = trust;
+        Installed = installed ?? PluginSet.None;
         SkipsWorkingFolder = skipsWorkingFolder;
         PluginsFile = pluginsFile;
         PermissionsFile = permissionsFile;
@@ -64,19 +66,28 @@ public sealed class WorkspaceConfigPolicy
     public WorkspaceTrust? Trust { get; }
 
     /// <summary>The same policy with <paramref name="trust"/> as the approval of the folder's addresses and programs.</summary>
-    public WorkspaceConfigPolicy WithTrust(WorkspaceTrust? trust) => new(SkipsWorkingFolder, PluginsFile, PermissionsFile, trust);
+    public WorkspaceConfigPolicy WithTrust(WorkspaceTrust? trust) => new(SkipsWorkingFolder, PluginsFile, PermissionsFile, trust, Installed);
 
     /// <summary>
-    /// The MCP plugins this run connects: the file the host named, otherwise the folder's as far as it is read and approved.
-    /// Null when the run reads none. A host file that cannot be read throws.
+    /// The plugins the person installed (<c>ironhive plugin install</c>). They are the person's own, so the working folder's switch
+    /// does not turn them off; a run whose host named its servers (<see cref="PluginsFile"/>) has none of them, whole.
+    /// </summary>
+    internal PluginSet Installed { get; }
+
+    /// <summary>The same policy with the plugins installed in <paramref name="home"/>.</summary>
+    internal WorkspaceConfigPolicy WithInstalled(string home, string project) => PluginsFile is not null ? this
+        : new(SkipsWorkingFolder, PluginsFile, PermissionsFile, Trust, PluginSet.Load(home, project));
+
+    /// <summary>
+    /// The MCP plugins this run connects: the file the host named, otherwise the installed plugins' and the folder's as far as it is
+    /// read and approved. Null when the run reads none. A host file that cannot be read throws.
     /// </summary>
     internal McpPluginsConfig? ReadPlugins() =>
         PluginsFile is { } hostFile ? AgentLoopFactory.ReadHostPluginsFile(hostFile)
-        : SkipsWorkingFolder ? null
-        : Trust?.ReadPlugins();
+        : Installed.Join(SkipsWorkingFolder ? null : Trust?.ReadPlugins());
 
     /// <summary>
-    /// The hooks of this run: the ones in the IronHive home, then the folder's as far as they are read and approved. The home's file
+    /// The hooks of this run: the ones in the IronHive home, the installed plugins', then the folder's as far as they are read and approved. The home's file
     /// is the person's own, so one that cannot be read fails the start - a check they wrote would otherwise silently not run.
     /// </summary>
     /// <exception cref="InvalidOperationException">The home's file cannot be used.</exception>
@@ -96,6 +107,7 @@ public sealed class WorkspaceConfigPolicy
             }
         }
 
+        hooks.AddRange(Installed.Hooks);
         if (!SkipsWorkingFolder && Trust is { } trust)
         {
             hooks.Add((WorkspaceTrust.HooksFileName, trust.ReadHooks()));
@@ -119,7 +131,7 @@ public sealed class WorkspaceConfigPolicy
     /// kept as given, so that the load refuses it - a host that wrote the option meant to supply plugins.
     /// </summary>
     public WorkspaceConfigPolicy WithPluginsFile(string? pluginsFile) =>
-        pluginsFile is null && PluginsFile is null ? this : new(SkipsWorkingFolder, pluginsFile, PermissionsFile, Trust);
+        pluginsFile is null && PluginsFile is null ? this : new(SkipsWorkingFolder, pluginsFile, PermissionsFile, Trust, Installed);
 
     /// <summary>
     /// The permission file the host named, as written; null when it named none. When set it is the only source of the run's
@@ -135,7 +147,7 @@ public sealed class WorkspaceConfigPolicy
     /// is kept as given, so that the load refuses it.
     /// </summary>
     public WorkspaceConfigPolicy WithPermissionsFile(string? permissionsFile) =>
-        permissionsFile is null && PermissionsFile is null ? this : new(SkipsWorkingFolder, PluginsFile, permissionsFile, Trust);
+        permissionsFile is null && PermissionsFile is null ? this : new(SkipsWorkingFolder, PluginsFile, permissionsFile, Trust, Installed);
 
     /// <summary>
     /// Decides from the command-line tokens and the value of <see cref="EnvironmentVariable"/>. The option counts only

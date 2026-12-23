@@ -39,6 +39,8 @@ expose a generic turn-stream rather than an application-specific wire format.
 - **Hooks** — your own programs, or tools of a connected MCP server, run at the moments of a CLI session: add context to a prompt or refuse it, refuse or
   change a tool call or have it asked about, react to a result, send the model back to work before it stops. Off until you write `~/.ironhive/hooks.json`
   (or a folder's `.ironhive/hooks.json`, asked about first), in the format of Claude Code's hooks. See [Hooks](#hooks).
+- **Plugins in the layout of Claude Code** — `ironhive plugin install <owner/repo, git address or folder>` takes a plugin as it was published for Claude Code: its MCP
+  servers, hooks and skills are used in every folder, `plugin update` and `plugin remove` do the rest. Marketplaces work too. See [Plugins](#plugins).
 - **Layered configuration** — global → project → environment → `.env`, with automatic migration from legacy `settings.json`.
 - **Traces over OTLP** — set the standard `OTEL_EXPORTER_OTLP_ENDPOINT` (and `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` for HTTP) and the `ironhive` CLI, including `run --server`, exports a span per agent turn (`invoke_agent`, source `IronHive.Agent`) with one child per model call (source `IronHive.Cli`, no message content). Off when the variable is unset or `OTEL_SDK_DISABLED=true`; the `IronHive.Host` library carries no exporter — an embedder adds `IronHive.Agent` to its own tracer provider.
 
@@ -231,6 +233,7 @@ ironhive sessions list --output json
 | `ironhive config [show\|path]` | Show all configuration, or the config file path |
 | `ironhive models` | List available models from configured providers (`-p/--provider`, `--json`) |
 | `ironhive update` | Check for and install updates (`--check` only checks, `--force`) |
+| `ironhive plugin install\|list\|update\|configure\|remove`, `ironhive plugin marketplace add\|list\|remove` | [Plugins](#plugins): MCP servers, hooks and skills installed as one |
 | `ironhive doctor` | Diagnose configuration and connectivity (`--verbose`, `--fix`) |
 | `ironhive sessions [list\|delete <id>]` | List and manage sessions (`-n/--limit`, default 10; `-o/--output json`) |
 
@@ -488,16 +491,15 @@ with `--plugins-file`; its hooks belong in `~/.ironhive/hooks.json`. The other c
 A host that runs the agent in a folder other people or the agent itself can write to - an upload, a checkout, a restored workspace - can start it
 with `run --no-workspace-config` or with `IRONHIVE_NO_WORKSPACE_CONFIG=1` in the environment (every command reads the variable; the one-shot forms `run` and
 `ironhive -p` take the option). Then none of the files above is opened. The global `~/.ironhive/config.yaml` and the process environment configure the run
-alone; no MCP plugin is loaded unless the host supplies a plugins file (below; there is no home-level plugins file); a relative `skills.roots` entry or `delegation.agentsDirectory` is
+alone; no MCP server is connected but those of [plugins you installed](#plugins) or of a plugins file the host supplies (below); a relative `skills.roots` entry or `delegation.agentsDirectory` is
 refused instead of resolved in the folder (for `skills.roots` a `~/...` or absolute path is used as written; `delegation.agentsDirectory` must be absolute, and delegation is left off with a warning otherwise). The folder is
 still where the agent works, and its `AGENTS.md` still reaches the model - it is the project's instructions, not configuration. One line on
 stderr says what was skipped.
 
-**Giving the engine its own MCP plugins.** The plugin files above are the one configuration with no layer outside the folder, so a host that
-turns the folder off would be left with no plugins at all. `run --plugins-file <absolute path>` (also `ironhive -p`) (or `IRONHIVE_PLUGINS_FILE=<absolute path>`
+**Giving the engine its own MCP plugins.** A host that starts the engine names the MCP servers of the run itself. `run --plugins-file <absolute path>` (also `ironhive -p`) (or `IRONHIVE_PLUGINS_FILE=<absolute path>`
 for every command; the option wins) names a plugins file - `.json`, `.yaml` or `.yml`, the same format as `.ironhive/plugins.*` - that the
 host itself supplies. It is read with or without `--no-workspace-config`, and when it is given it is the run's **only** plugin source: the
-folder's `.ironhive/plugins.*` and `plugins.*` are not read beside it (nothing is merged). The path is taken only from the process's own
+folder's `.ironhive/plugins.*` and `plugins.*` are not read beside it, and nothing of the [installed plugins](#plugins) is used (nothing is merged). The path is taken only from the process's own
 arguments or environment - never from the folder - and an entry names a program or an HTTP address as always, so the host that supplies the
 file owns what it starts. A relative path, a file that does not exist and a file that cannot be read fail the start (with `run --server`,
 one `start_failed` error event); an entry that cannot connect is reported and the others go on, as with the folder's file.
@@ -583,7 +585,7 @@ A folder's `.ironhive/hooks.json` runs after them, once you approved it ([above]
 `prompt`, `tool_name` / `tool_input` / `tool_use_id`, `tool_response` / `duration_ms`, `error`, `stop_hook_active` / `last_assistant_message`. The program runs in the
 working folder, which `CLAUDE_PROJECT_DIR` and `IRONHIVE_PROJECT_DIR` also name, without the API keys the shell tool's commands do not see
 (`shell.environment`). An `mcp_tool` hook gets the `input` you wrote, with `${prompt}` or `${tool_input.path}` replaced by the event's value. The server is
-one this session connects (the folder's plugins file, or `--plugins-file`); without it the hook fails and says so.
+one this session connects (the folder's plugins file, `--plugins-file`, or an installed plugin's, by its full name `plugin:<plugin>:<server>`); without it the hook fails and says so.
 
 **What a hook answers.** Exit code 2 refuses, with standard error as the reason (after a call: what the model is told). Exit code 0 with text adds the text as context at
 `SessionStart` and `UserPromptSubmit`; a JSON object says more: `decision: "block"` with `reason`, `systemMessage` (for you), `continue: false` with `stopReason` (ends the
@@ -603,6 +605,43 @@ tool answers with the same JSON or with text. The model reads what a hook says i
 - In `run --server`, a turn the server opens by itself (the answer to a deferred approval) has no `Stop` hook, and a call approved later goes through its hooks again: they can still refuse it, but it runs with
   the input you approved.
 - What a file asks for and the CLI does not do - other events, `prompt` / `http` / `agent` hooks, the field `if` - is named on stderr and not run, and so is a field it does not know; `async` hooks are waited for.
+
+### Plugins
+
+A plugin is a folder with MCP servers, hooks and skills that belong together, in the layout of Claude Code's plugins (`.claude-plugin/plugin.json`, `.mcp.json`,
+`hooks/hooks.json`, `skills/<name>/SKILL.md`). What was published for Claude Code is installed as it is:
+
+```bash
+ironhive plugin install owner/repo                       # GitHub; also a git address or a folder (./my-plugin)
+ironhive plugin install owner/repo --ref v1.2.0 --path clients/agent --config server_url=https://hub.example.com
+
+ironhive plugin marketplace add owner/marketplace        # a repository with .claude-plugin/marketplace.json
+ironhive plugin install hub@company                      # a plugin of the marketplace named "company"
+
+ironhive plugin list                                     # what each brings, and its settings
+ironhive plugin update [name]                            # what the source holds now
+ironhive plugin configure hub server_url=https://other.example.com
+ironhive plugin remove hub                               # with its settings, its data and its sign-ins
+```
+
+An installed plugin is yours, not the folder's: it is copied to `~/.ironhive/plugins/` and used in every folder, by the chat, `run`, `-p` and `run --server`, also
+under `--no-workspace-config`. **Its programs run as you, without another question** - the servers it starts and the commands of its hooks - so install what you trust;
+`install`, `update` and `list` show them. A run whose host names its MCP servers with `--plugins-file` uses nothing of the installed plugins. Git fetches the
+sources with your own sign-ins, so a private repository works; nothing is fetched except by `install`, `update` and `marketplace add`.
+
+- **Names** are Claude Code's: the server is `plugin:<plugin>:<server>`, its tools match `mcp__plugin_<plugin>_<server>__<tool>` in a hook's `matcher`, a skill is
+  `<plugin>:<skill>` (the name to use in `skills.exclude`; `skills.enabled` chooses among your own skill folders only). A server that needs a sign-in gets one with `ironhive mcp login plugin:<plugin>:<server>`.
+- **Settings** (`userConfig` in the manifest) are asked for at a terminal, or given with `--config key=value`. They are kept in a file only you can read; one marked
+  `sensitive` is not shown by these commands, and a skill's text gets a note in its place. A server that needs a setting or an environment variable that is not there is not
+  connected, and `plugin list` says which.
+- **Variables**: `${user_config.<key>}`, `${CLAUDE_PLUGIN_ROOT}`, `${CLAUDE_PLUGIN_DATA}` (a folder that stays over an update), `${CLAUDE_PROJECT_DIR}`, and in a server's
+  definition any environment variable, also as `${NAME:-otherwise}`. A hook's program has the settings as `CLAUDE_PLUGIN_OPTION_<KEY>`. A program of a plugin
+  runs in the working folder and sees the run's environment, with what the folder's `.env` adds to it, like every other server and hook. `IRONHIVE_PLUGIN_ROOT` and
+  `IRONHIVE_PLUGIN_DATA` name the same folders.
+- **`update` follows the source**: the newest commit of the branch (or the tag or commit given with `--ref`), whatever version number it carries. If the new content cannot be used, the
+  installed version stays in use. A session that is open keeps the version it started with.
+- **Not used here**, and named when you install: commands, agents, language servers, output styles, dependencies on other plugins, and a skill only a person may start
+  (`disable-model-invocation`). For hooks see [above](#hooks). Links inside a plugin are left out.
 
 ### Config keys
 

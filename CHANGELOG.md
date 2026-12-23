@@ -5,6 +5,18 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to 0.x pre-1.0 versioning (breaking changes are expected).
 
+## [Unreleased]
+
+### Added
+- **`ironhive plugin install`: a plugin published for Claude Code is installed as it is.** Its MCP servers, hooks and skills are used in every folder, by the chat, `run`,
+  `-p` and `run --server`. A source is a GitHub repository, a git address, a folder or a plugin of a marketplace (`plugin marketplace add`); `plugin update`, `configure`,
+  `list` and `remove` manage it, and `doctor` names a plugin that cannot be used. A run started with `--plugins-file` uses none of them. See «Plugins» in the README.
+- **A hook's `matcher` also accepts the tool name with every character outside letters, digits, `_` and `-` written as `_`**, as Claude Code names the tools of a plugin's server.
+
+### Security
+- **A folder's `.env` sets `SSH_ASKPASS`, `SSH_ASKPASS_REQUIRE`, `SUDO_ASKPASS`, `TMP`, `TEMP` and `TMPDIR` only when you approve it.** The first three name a program that git
+  and ssh start to ask for a password; the others move the files programs put aside.
+
 ## 0.100.0 — 2026-12-23
 
 ### Added

@@ -44,15 +44,21 @@ internal sealed record HookHandler
 
     public JsonObject? Input { get; init; }
 
+    /// <summary>What the program finds in its environment beside what every hook does.</summary>
+    public IReadOnlyDictionary<string, string>? Environment { get; init; }
+
     public TimeSpan? Timeout { get; init; }
 
     /// <summary>A hook that could not give its verdict stops what it was asked about.</summary>
     public bool BlocksOnFailure { get; init; }
 
     /// <summary>The hook as a person recognises it.</summary>
-    public string Name => Server is null
+    public string Name => Label ?? (Server is null
         ? string.Join(' ', new[] { Command! }.Concat(Arguments ?? []))
-        : $"{Server}: {Tool}";
+        : $"{Server}: {Tool}");
+
+    /// <summary>What <see cref="Name"/> says when the arguments hold something nobody should read.</summary>
+    public string? Label { get; init; }
 }
 
 /// <summary>One hook, the event it runs at and what it is run for.</summary>

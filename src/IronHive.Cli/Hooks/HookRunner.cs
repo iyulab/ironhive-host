@@ -140,8 +140,17 @@ public sealed partial class HookRunner
             }
         }
 
-        return [.. names, .. names.Count == 0 ? unsure : [], tool];
+        if (names.Count == 0)
+        {
+            names = unsure;
+        }
+
+        // A server's name can hold what a tool's name cannot ("plugin:hub:hub"); Claude Code writes '_' there.
+        return [.. names, .. names.Select(Written).Except(names), tool];
     }
+
+    private static string Written(string name) =>
+        new([.. name.Select(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' ? c : '_')]);
 
     /// <summary>
     /// Something for the person. What a hook says can repeat a file or a page it read, so what a terminal would act on is written out,

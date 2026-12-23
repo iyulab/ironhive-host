@@ -213,7 +213,7 @@ public sealed partial class AgentLoopFactory : IHostAgentLoopFactory
         // in the container); the bodies need this tool.
         if (_skills is not null && _skills.Skills.Count > 0)
         {
-            tools.Add(_skills.LoadTool);
+            tools.Add(_workspace.Installed.Reading(_skills.LoadTool));
         }
 
         // Load MCP plugins and add their tools
@@ -444,14 +444,6 @@ public sealed partial class AgentLoopFactory : IHostAgentLoopFactory
             return;
         }
 
-        // The plugin files sit in the working folder (.ironhive/plugins.* and plugins.* at its root) and each entry names a
-        // program to start; a run that does not read the folder as configuration starts none of them. A file the host itself
-        // named (--plugins-file / IRONHIVE_PLUGINS_FILE) is not the folder's: it is the run's only plugin source either way.
-        if (_workspace.SkipsWorkingFolder && _workspace.PluginsFile is null)
-        {
-            return;
-        }
-
         // Thread-safe: load plugin config only once per factory lifetime
         if (Interlocked.CompareExchange(ref _mcpPluginsLoaded, 1, 0) == 0)
         {
@@ -481,6 +473,11 @@ public sealed partial class AgentLoopFactory : IHostAgentLoopFactory
                     {
                         _pluginCredentialVariables.TryAdd(variable, true);
                     }
+                }
+
+                foreach (var variable in _workspace.Installed.CredentialVariables)
+                {
+                    _pluginCredentialVariables.TryAdd(variable, true);
                 }
 
                 if (config.Plugins.Count > 0)

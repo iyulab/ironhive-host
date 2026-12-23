@@ -1,7 +1,10 @@
 using System.ComponentModel;
+using IronHive.Agent.Mcp;
 using IronHive.Agent.Providers;
 using IronHive.Agent.Tools;
 using IronHive.Cli.Infrastructure;
+using IronHive.Cli.Plugins;
+using IronHive.Cli.Services;
 using IronHive.Host.Config;
 using Spectre.Console;
 using Spectre.Console.Cli;
@@ -74,7 +77,15 @@ public class DoctorCommand : AsyncCommand<DoctorCommand.Settings>
             hasWarnings |= !CheckSkills(recommendations);
         }
 
-        // 5. Check environment
+        // 5. Check the installed plugins (only when there are any)
+        if (_workspace.Installed is { } plugins && (plugins.Bundles.Count > 0 || plugins.Problems.Count > 0))
+        {
+            AnsiConsole.WriteLine();
+            AnsiConsole.MarkupLine("[bold]Plugins[/]");
+            hasWarnings |= !CheckPlugins(plugins);
+        }
+
+        // 6. Check environment
         AnsiConsole.WriteLine();
         AnsiConsole.MarkupLine("[bold]Environment[/]");
         hasWarnings |= !CheckEnvironment(recommendations, settings.Verbose);
@@ -84,6 +95,29 @@ public class DoctorCommand : AsyncCommand<DoctorCommand.Settings>
         PrintSummary(hasErrors, hasWarnings, recommendations);
 
         return hasErrors ? 1 : 0;
+    }
+
+    private static bool CheckPlugins(PluginSet plugins)
+    {
+        var good = true;
+        foreach (var bundle in plugins.Bundles)
+        {
+            var refused = bundle.Servers.Issues.Where(issue => issue.Kind == McpConfigIssueKind.Refused).ToList();
+            good &= refused.Count == 0;
+            PrintCheck(refused.Count == 0, ApprovalArguments.Visible($"{bundle.Manifest.Name} {bundle.Manifest.Version}"), isWarning: refused.Count > 0);
+            foreach (var issue in refused)
+            {
+                AnsiConsole.MarkupLine($"    [yellow]{Markup.Escape(ApprovalArguments.Visible($"{issue.Entry} is not connected: {issue.Message}"))}[/]");
+            }
+        }
+
+        foreach (var problem in plugins.Problems)
+        {
+            good = false;
+            PrintCheck(false, ApprovalArguments.Visible(problem), isWarning: true);
+        }
+
+        return good;
     }
 
     private bool CheckSettingsFile(List<string> recommendations, bool verbose)
