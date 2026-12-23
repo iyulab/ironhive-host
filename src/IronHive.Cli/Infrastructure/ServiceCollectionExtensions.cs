@@ -12,6 +12,7 @@ using IronHive.Agent.Mcp;
 using IronHive.Agent.Mode;
 using IronHive.Agent.Providers;
 using IronHive.Agent.Tracking;
+using IronHive.Cli.Hooks;
 using IronHive.Cli.Infrastructure.Delegation;
 using IronHive.DeepResearch.Models.Research;
 using IronHive.Host.Config;
@@ -122,6 +123,30 @@ public static class ServiceCollectionExtensions
                 answer => new ConfigurationManager(projectRoot, globalConfigPath, permissionsFile: workspace.PermissionsFile, approveProjectSettings: answer).Load(),
                 withPlugins: workspace.PluginsFile is null);
         }
+
+        var hooks = workspace.ReadHooks(home);
+        services.AddSingleton(sp =>
+        {
+            foreach (var (file, content) in hooks)
+            {
+                foreach (var note in content.Notes)
+                {
+                    Console.Error.WriteLine($"{file}: {Services.ApprovalArguments.Visible(note)}");
+                }
+            }
+
+            return new HookRunner(
+                [.. hooks.SelectMany(file => file.Content.Rules)],
+                projectRoot,
+                sp.GetService<IMcpPluginManager>(),
+                // What the shell tool's commands do not see, a hook does not see either. Asked for at each hook: the factory is
+                // built on the pipeline the hooks are in, and learns some names when the plugins connect.
+                () => sp.GetRequiredService<IHostAgentLoopFactory>() is AgentLoopFactory factory
+                    ? factory.HiddenVariables
+                    : sp.GetRequiredService<IronHiveConfig>().ShellForTools().ToToolOptions().RemoveEnvironmentVariables,
+                sp.GetService<IModeManager>(),
+                Console.Error);
+        });
 
         Func<IReadOnlyList<ProjectSetting>, bool>? approve = workspace.Trust is { } trust ? trust.Approves : null;
         var config = new ConfigurationManager(projectRoot, globalConfigPath, configLogger,
@@ -794,13 +819,13 @@ public static class ServiceCollectionExtensions
             // turn, a retry storm must not overflow a small context window, and the right caps
             // differ between a 4K and a 16K+ model.
             var toolInvocationOptions = new ToolInvocationOptions();
-            var toolInvocationPipeline = HostChatPipeline.CreateToolInvocationPipeline(
-                sp.GetRequiredService<IToolCallPolicy>(),
+            var toolInvocationPipeline = HookToolSteps.Add(HostChatPipeline.CreateToolInvocationPipeline(
+                HookToolSteps.Asking(sp.GetRequiredService<IToolCallPolicy>()),
                 sp.GetService<IHumanApprovalService>(),
                 sp.GetService<ILoggerFactory>(),
                 sp.GetService<IModeManager>(),
                 sp.GetRequiredService<IModeToolFilter>(),
-                toolInvocationOptions);
+                toolInvocationOptions), sp.GetRequiredService<HookRunner>());
             IChatClient ClientDecorator(IChatClient inner)
             {
                 ApplyToolCallTimeout(toolInvocationOptions, config.ChatBehavior);

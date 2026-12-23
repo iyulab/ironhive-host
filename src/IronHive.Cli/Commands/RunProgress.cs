@@ -69,7 +69,15 @@ internal sealed class RunProgress
 
         if (chunk.Usage is { } usage)
         {
-            _usage = usage;
+            // One report per turn; a run that hooks sent back to work has several.
+            _usage = _usage is { } before
+                ? new TokenUsage
+                {
+                    InputTokens = before.InputTokens + usage.InputTokens,
+                    OutputTokens = before.OutputTokens + usage.OutputTokens,
+                    CachedInputTokens = before.CachedInputTokens + usage.CachedInputTokens,
+                }
+                : usage;
         }
 
         if (chunk.Turn is { } turn)

@@ -4,12 +4,14 @@ using System.Runtime.CompilerServices;
 using IronHive.Agent.ErrorRecovery;
 using IronHive.Agent.Loop;
 using IronHive.Agent.Mcp;
+using IronHive.Cli.Hooks;
 using IronHive.Cli.Infrastructure;
 using IronHive.Host.Config;
 using IronHive.Host.Protocol;
 using IronHive.Host.Server;
 using IronHive.Host.Session;
 using IronHive.Host.Utils;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging.Abstractions;
 using Spectre.Console;
 using Spectre.Console.Cli;
@@ -31,6 +33,7 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
     private readonly WorkspaceConfigPolicy _workspace;
     private readonly PromptInput _input;
     private readonly IronHive.Agent.Mode.IModeManager? _modeManager;
+    private readonly HookRunner? _hooks;
 
     public RunCommand(
         IHostAgentLoopFactory factory,
@@ -42,8 +45,10 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
         IronHive.Agent.Mode.IToolCallPolicy? toolCallPolicy = null,
         WorkspaceConfigPolicy? workspace = null,
         IronHive.Agent.Mode.IModeManager? modeManager = null,
-        PromptInput? input = null)
+        PromptInput? input = null,
+        HookRunner? hooks = null)
     {
+        _hooks = hooks;
         _input = input ?? PromptInput.Process;
         _modeManager = modeManager;
         _workspace = workspace ?? WorkspaceConfigPolicy.ReadWorkingFolder;
@@ -107,7 +112,7 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
     }
 
     internal Task<int> RunOnceAsync(Settings settings, TextWriter stdout, CancellationToken cancellationToken)
-        => new OneShotRunner(_factory, _sessionManager, _modeManager, _config, _workspace)
+        => new OneShotRunner(_factory, _sessionManager, _modeManager, _config, _workspace, _hooks)
             .RunAsync(settings, settings.Format, _input, stdout, Console.Error, cancellationToken);
 
     internal async Task<int> RunServerModeAsync(Settings settings, CancellationToken ct, TextWriter? startFailureStdout = null, TextWriter? startFailureStderr = null)
@@ -205,16 +210,45 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
             // A call released to wait for the person's answer is reported as awaiting_input, not as a finished tool
             Func<string?, bool>? awaitingInput = _hitlBridge is { } released ? released.IsAwaitingInput : null;
 
+            var hookTurns = new HookTurns(_hooks ?? HookRunner.None);
+            await hookTurns.StartAsync(sessionId, agentLoop.History, ct);
+            TurnOptions? askedWith = null;
+
+            // A turn the stop hooks open after one of a client's messages: with the options of that message, except a tool mode
+            // that forces a call - the message's own turn has made it.
+            IAsyncEnumerable<AgentResponseChunk> Again(string text, CancellationToken token)
+            {
+                var options = TurnOptionsMapper.ToChatOptions(askedWith, agentLoop.Tools);
+                if (options?.ToolMode is RequiredChatToolMode)
+                {
+                    options.ToolMode = ChatToolMode.Auto;
+                }
+
+                var chunks = agentLoop.RunStreamingAsync(text, options, token);
+                return recorder is null ? chunks : recorder.RecordAsync(text, chunks, token);
+            }
+
             // A turn: per-turn options become the loop's override for this turn only (a request without them runs on the
             // loop's configuration; an unknown tool name or an unusable declaration throws and reaches the client as an
             // ErrorEvent - never a silent drop), and tools the client declares make the turn able to end awaiting them.
             var hostToolTurns = new HostToolTurns(
-                agentLoop, (chunks, token) => chunks.ToServerEvents(pricing, executionLog, awaitingInput, token), recorder);
+                agentLoop,
+                (chunks, token) => hookTurns.RunAsync(chunks, text => Again(text, token), token).ToServerEvents(pricing, executionLog, awaitingInput, token),
+                recorder);
 
             async IAsyncEnumerable<ServerEvent> ProcessMessage(
                 UserMessageRequest msg,
                 [EnumeratorCancellation] CancellationToken token)
             {
+                // While a turn waits for the client's tools the message is refused below; no hook sees it.
+                if (!hostToolTurns.IsAwaiting)
+                {
+                    // Options the server cannot honour are refused before a hook runs: the message never reaches the model.
+                    TurnOptionsMapper.ToChatOptions(msg.Options, agentLoop.Tools);
+                    msg = msg with { Content = await hookTurns.PrepareAsync(msg.Content, token) };
+                    askedWith = msg.Options;
+                }
+
                 await foreach (var evt in hostToolTurns.RunAsync(msg, token))
                 {
                     yield return evt;

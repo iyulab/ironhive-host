@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using IronHive.Agent.Mcp;
+using IronHive.Cli.Hooks;
 using IronHive.Cli.Services;
 using IronHive.Host.Config;
 
@@ -28,13 +29,16 @@ public sealed record WorkspaceRequest(string File, bool Changed, IReadOnlyList<s
 
 /// <summary>
 /// The approval of what a working folder may not decide by itself: where requests and keys go (<see cref="ProjectSetting"/>) and
-/// which MCP servers start (<c>.ironhive/plugins.*</c>, <c>plugins.*</c>). An approval holds for one folder and one content, is
+/// which programs start - MCP servers (<c>.ironhive/plugins.*</c>, <c>plugins.*</c>) and hooks (<c>.ironhive/hooks.json</c>). An approval holds for one folder and one content, is
 /// kept in the IronHive home, and is checked again at every use - so an edit made meanwhile, by the agent or by anyone, is not covered.
 /// </summary>
 public sealed class WorkspaceTrust
 {
     /// <summary>The file in the IronHive home that remembers the approvals: digests only, no setting and no key.</summary>
     internal const string StoreFileName = "approved-folders.json";
+
+    /// <summary>The folder's own hooks, relative to it.</summary>
+    internal const string HooksFileName = ".ironhive/" + HooksFile.Name;
 
     private static readonly JsonSerializerOptions StoreFormat = new() { WriteIndented = true };
 
@@ -47,6 +51,9 @@ public sealed class WorkspaceTrust
     private readonly TextWriter _notices;
     private readonly HashSet<(string File, string Digest)> _approved = [];
     private readonly HashSet<string> _reported = new(StringComparer.Ordinal);
+
+    // Read once: what is shown, what is approved and what runs are the same bytes.
+    private (string Digest, HooksFile Content)? _hooks;
 
     /// <param name="folder">The working folder.</param>
     /// <param name="home">The IronHive home, where approvals are kept.</param>
@@ -142,6 +149,7 @@ public sealed class WorkspaceTrust
             }
         }
 
+        SettleHooks(found);
         if (found.Count == 0)
         {
             return;
@@ -226,6 +234,55 @@ public sealed class WorkspaceTrust
         return new McpPluginsConfig();
     }
 
+    /// <summary>The folder's hooks as they were approved for this run; none otherwise.</summary>
+    internal HooksFile ReadHooks() =>
+        _hooks is { } hooks && _approved.Contains((HooksFileName, hooks.Digest)) ? hooks.Content : HooksFile.Empty;
+
+    private void SettleHooks(List<(string File, string Digest, IReadOnlyList<string> Lines)> found)
+    {
+        var path = Path.Combine(_folder, HooksFileName);
+        if (!File.Exists(path) || IsTheUsersOwn(HooksFileName))
+        {
+            return;
+        }
+
+        if (_mode == WorkspaceTrustMode.Unattended)
+        {
+            found.Add((HooksFileName, string.Empty, []));
+            return;
+        }
+
+        try
+        {
+            var bytes = File.ReadAllBytes(path);
+            var hooks = (Digest: Hash(bytes), Content: HooksFile.Parse(bytes));
+            _hooks = hooks;
+            if (hooks.Content.Rules.Count == 0)
+            {
+                _approved.Add((HooksFileName, hooks.Digest));
+                return;
+            }
+
+            found.Add((HooksFileName, hooks.Digest, [.. hooks.Content.Rules.Select(Describe)]));
+        }
+        catch (Exception ex) when (ex is FormatException or IOException or UnauthorizedAccessException)
+        {
+            _notices.WriteLine($"{HooksFileName} of the working folder is not used: {ApprovalArguments.Visible(ex.Message)}");
+        }
+    }
+
+    private static string Describe(HookRule rule)
+    {
+        var at = rule.Matcher.Length == 0 ? $"{rule.Event}" : $"{rule.Event} ({rule.Matcher})";
+        var hook = rule.Handler;
+        // A command line is shown as it is written; quoting it again would show another one.
+        return hook.Server is not null
+            ? $"{at}: calls {hook.Tool} of the MCP server {hook.Server}{(hook.Input is { } input ? $" with {input.ToJsonString()}" : string.Empty)}"
+            : hook.Arguments is { } arguments
+                ? $"{at}: starts {string.Join(' ', new[] { hook.Command }.Concat(arguments).Select(Quoted))}"
+                : $"{at}: runs {hook.Command}";
+    }
+
     private string? PluginsFile() => McpPluginsConfigLoader.DefaultPaths.FirstOrDefault(name => File.Exists(Path.Combine(_folder, name)));
 
     // Started in the home directory, the folder's .ironhive is the user's own.
@@ -288,12 +345,14 @@ public sealed class WorkspaceTrust
             return;
         }
 
-        var what = string.Join(", ", news.Select(file => McpPluginsConfigLoader.DefaultPaths.Contains(file)
+        var what = string.Join(", ", news.Select(file => file == HooksFileName
+            ? $"{file} (hooks)"
+            : McpPluginsConfigLoader.DefaultPaths.Contains(file)
             ? $"{file} (MCP servers)"
             : $"{file} (provider addresses, key sources, proxies, program environment)"));
         _notices.WriteLine(_mode == WorkspaceTrustMode.Unattended
             ? $"Not used from the working folder, because nobody is asked in this run: {what}. "
-                + "Set them in ~/.ironhive/config.yaml or the environment, and give the servers with --plugins-file."
+                + "Set them in ~/.ironhive/config.yaml or the environment, give the servers with --plugins-file, and put hooks in ~/.ironhive/hooks.json."
             : $"Not used from the working folder until you approve it: {what}. Start `ironhive` in this folder to be asked.");
     }
 

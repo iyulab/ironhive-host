@@ -36,6 +36,9 @@ expose a generic turn-stream rather than an application-specific wire format.
 - **Context-window safe by default** — automatic history compaction (`ContextManager`, wired on every surface including `AddIronHive`) prevents silent context overflows, including on small quantized models. By default it is deterministic — older messages are replaced by an omission note, with no model call; set `historySummary.model` (or `IronHiveOptions.HistorySummarizer` with `AddIronHive`) to have a model summarize them instead. The CLI and `run --server` additionally install a hard-backstop `TokenBudgetChatClient`; library embedders wrap their own `IChatClient` with it (see [TokenBudgetChatClient](#tokenbudgetchatclient)).
 - **Resilient tool-calling** — `ResilientArgumentsMiddleware` (a tool invocation pipeline step) and `ResilientFunctionInvoker` (the same behaviour as a plain `FunctionInvoker`) turn tool-call arguments that do not fit the tool into model-actionable recovery hints instead of aborting the stream. Installed by the CLI and `run --server` (after the loop guards and the permission gate); `AddIronHive`/`AddIronHiveWithOpenAI` do not decorate the client, so embedders install it themselves (see [ResilientFunctionInvoker](#resilientfunctioninvoker)).
 - **Advisor** — set `advisor.model` and every CLI / `run --server` session gets an `advisor` tool (the library `AddIronHive` path has no advisor option): the working model can send the conversation so far to a stronger model and read its review (before committing to an approach, when stuck, before declaring done). It appears on the wire as an ordinary `tool_start`/`tool_end`.
+- **Hooks** — your own programs, or tools of a connected MCP server, run at the moments of a CLI session: add context to a prompt or refuse it, refuse or
+  change a tool call or have it asked about, react to a result, send the model back to work before it stops. Off until you write `~/.ironhive/hooks.json`
+  (or a folder's `.ironhive/hooks.json`, asked about first), in the format of Claude Code's hooks. See [Hooks](#hooks).
 - **Layered configuration** — global → project → environment → `.env`, with automatic migration from legacy `settings.json`.
 - **Traces over OTLP** — set the standard `OTEL_EXPORTER_OTLP_ENDPOINT` (and `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` for HTTP) and the `ironhive` CLI, including `run --server`, exports a span per agent turn (`invoke_agent`, source `IronHive.Agent`) with one child per model call (source `IronHive.Cli`, no message content). Off when the variable is unset or `OTEL_SDK_DISABLED=true`; the `IronHive.Host` library carries no exporter — an embedder adds `IronHive.Agent` to its own tracer provider.
 
@@ -457,6 +460,7 @@ By default the folder you start the CLI in configures it, except that it asks yo
 | `.ironhive/permissions.{yaml,yml,json}` | permission rules, which can only tighten yours |
 | `.ironhive/plugins.{yaml,yml,json}` | MCP plugins; an entry names a program to start |
 | `plugins.{yaml,yml,json}` at the folder root | the same, when no `.ironhive/plugins.*` file exists - the first file found wins |
+| `.ironhive/hooks.json` | [hooks](#hooks), run after your own; an entry names a program to run |
 
 A relative `skills.roots` entry and a relative `delegation.agentsDirectory` are taken from the folder too, and the folder's `AGENTS.md`
 joins the system instructions.
@@ -469,16 +473,17 @@ open the interactive chat (or `ironhive mcp login`) in a folder that brings any 
 - in `.env`: the providers' addresses (`OPENAI_ENDPOINT`, `ANTHROPIC_BASE_URL`, ...; any variable of a model vendor that is not a key, a model or an
   on/off switch), proxies and certificates (`HTTPS_PROXY`, `SSL_CERT_FILE`, ...), and what started programs load or read first (`DOTNET_STARTUP_HOOKS`,
   `LD_PRELOAD`, `NODE_OPTIONS`, `GIT_*`, `OTEL_*`, `PATH`, `HOME`, `XDG_*`, `NPM_CONFIG_*`, ...). The list covers what the CLI and common tools read; it cannot be complete;
-- `.ironhive/plugins.*` / `plugins.*`: the MCP servers it starts or connects to, and whether their read-only tools would run without asking you (`trustReadOnlyHints`).
+- `.ironhive/plugins.*` / `plugins.*`: the MCP servers it starts or connects to, and whether their read-only tools would run without asking you (`trustReadOnlyHints`);
+- `.ironhive/hooks.json`: every hook with its command line.
 
 The answer is remembered for that folder (digests in `~/.ironhive/approved-folders.json`) until one of them changes; a «no» is asked again next time, and
 the session goes on without them. An API key the folder wrote beside an address that is not used is not used either - it would go to the provider's own server.
-Everything else in the files (models, budget, skills, your application's variables) is used without asking. An approval covers the plugins file, not the script
-its command runs: `node ./tools/server.js` starts whatever the folder holds there at the time.
+Everything else in the files (models, budget, skills, your application's variables) is used without asking. An approval covers the plugins or hooks file, not the script
+a command in it runs: `node ./tools/server.js` starts whatever the folder holds there at the time.
 
 **A run nobody watches does not use them**, approved or not: `ironhive run`, `ironhive -p`, `run --server`, and the chat with redirected input. One line on
 stderr names the files. Give such a run its addresses in `~/.ironhive/config.yaml` (`ironhive set openai.endpoint ...`) or its environment, and its MCP servers
-with `--plugins-file`. The other commands (`models`, `doctor`, `mcp list`) do not ask and use what you approved, also with redirected input.
+with `--plugins-file`; its hooks belong in `~/.ironhive/hooks.json`. The other commands (`models`, `doctor`, `mcp list`) do not ask and use what you approved, also with redirected input.
 
 A host that runs the agent in a folder other people or the agent itself can write to - an upload, a checkout, a restored workspace - can start it
 with `run --no-workspace-config` or with `IRONHIVE_NO_WORKSPACE_CONFIG=1` in the environment (every command reads the variable; the one-shot forms `run` and
@@ -540,6 +545,64 @@ with default settings in a folder that holds a hostile copied `.git` is not prot
 
 The decision is made once at start. The variable is read as «on» unless it is unset, empty, `0` or `false` (so a misspelling protects rather than
 exposes), and the option wins over a variable that says off.
+
+### Hooks
+
+A hook is a program, or a tool of a connected MCP server, that the CLI runs at a fixed moment of a session - in the chat, `ironhive run`, `ironhive -p`
+and `run --server`. The file has the shape of Claude Code's hooks, so an existing script mostly works as it is:
+
+```json
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      { "hooks": [ { "type": "mcp_tool", "server": "memory", "tool": "search", "input": { "query": "${prompt}" } } ] }
+    ],
+    "PreToolUse": [
+      { "matcher": "ExecuteCommand", "hooks": [ { "type": "command", "command": "./check-command.sh", "timeout": 10, "onFailure": "block" } ] }
+    ],
+    "Stop": [
+      { "hooks": [ { "type": "command", "command": "dotnet test >&2 || exit 2" } ] }
+    ]
+  }
+}
+```
+
+`~/.ironhive/hooks.json` holds your own hooks; they run in every mode, also under `--no-workspace-config`, and a file that cannot be read fails the start.
+A folder's `.ironhive/hooks.json` runs after them, once you approved it ([above](#the-working-folder-as-configuration)) and never in a run nobody watches.
+
+| Event | When | `matcher` compares with | What the hook can do |
+|-------|------|-------------------------|----------------------|
+| `SessionStart` | the session is open | `startup` or `resume` | add context, which joins the first prompt |
+| `UserPromptSubmit` | before the model gets a prompt | - | add context, or refuse the prompt (`run` then exits 1) |
+| `PreToolUse` | before a tool call | the tool's name | refuse the call, have a person asked, or change its input |
+| `PostToolUse` | after a tool answered, also when an MCP server answered with an error | the tool's name | add context to the result, or replace it |
+| `PostToolUseFailure` | after a tool threw or ran out of time | the tool's name | add context to the error |
+| `Stop` | the model finished its answer | - | send the model back to work with a reason, at most 8 times in a row |
+
+**What a hook gets.** One JSON object on standard input: `session_id`, `cwd`, `permission_mode` (`plan` or `default`), `hook_event_name`, and by event `source`,
+`prompt`, `tool_name` / `tool_input` / `tool_use_id`, `tool_response` / `duration_ms`, `error`, `stop_hook_active` / `last_assistant_message`. The program runs in the
+working folder, which `CLAUDE_PROJECT_DIR` and `IRONHIVE_PROJECT_DIR` also name, without the API keys the shell tool's commands do not see
+(`shell.environment`). An `mcp_tool` hook gets the `input` you wrote, with `${prompt}` or `${tool_input.path}` replaced by the event's value. The server is
+one this session connects (the folder's plugins file, or `--plugins-file`); without it the hook fails and says so.
+
+**What a hook answers.** Exit code 2 refuses, with standard error as the reason (after a call: what the model is told). Exit code 0 with text adds the text as context at
+`SessionStart` and `UserPromptSubmit`; a JSON object says more: `decision: "block"` with `reason`, `systemMessage` (for you), `continue: false` with `stopReason` (ends the
+turn), and in `hookSpecificOutput`: `additionalContext`, `permissionDecision` (`deny`, `ask`) with `permissionDecisionReason`, `updatedInput`, `updatedToolOutput`. An MCP
+tool answers with the same JSON or with text. The model reads what a hook says inside `<hook-context event="...">`, and the session keeps it.
+
+- **A hook can only make the permission rules stricter.** `permissionDecision: "allow"` changes nothing, and the rules judge the input a hook changed, not the model's.
+  The conversation keeps the call as the model wrote it; a hook that wants the model to know what ran instead says so in `additionalContext`.
+  `ask` puts the call to you like a rule that asks; a run without anyone to ask refuses it, and a call you chose to always approve is not asked about again.
+- **Any other exit code, a time-out or a program that does not start is a failure, not a refusal**: one line on stderr, and the work goes on. A hook that guards
+  something sets `"onFailure": "block"`. The time limit is `timeout` seconds; without it 600, and 30 for `UserPromptSubmit`.
+- **Tools have their names here** (`ExecuteCommand`, `ReadFile`, `WriteFile`, `EditFile`, `GlobFiles`, `GrepFiles`, ...; the `tool_call` lines of
+  `ironhive run --output jsonl` name them). A tool of an MCP server is `mcp__<server>__<tool>`, and its own name matches too. A `matcher` of plain names (`WriteFile|EditFile`) is a list; anything else is a regular expression.
+- **A command line runs in `sh`**, on Windows in Git Bash or, without it, in PowerShell; `"shell": "powershell"` or `"bash"` chooses. With `args`, `command` is started
+  directly, and `${CLAUDE_PROJECT_DIR}` is replaced in both.
+- The hooks of one event run at the same time. A tool call of a delegated agent has its hooks as well; its answer has no `Stop`.
+- In `run --server`, a turn the server opens by itself (the answer to a deferred approval) has no `Stop` hook, and a call approved later goes through its hooks again: they can still refuse it, but it runs with
+  the input you approved.
+- What a file asks for and the CLI does not do - other events, `prompt` / `http` / `agent` hooks, the field `if` - is named on stderr and not run, and so is a field it does not know; `async` hooks are waited for.
 
 ### Config keys
 

@@ -15,6 +15,11 @@ namespace IronHive.Host.Session;
 /// </summary>
 internal static class ApprovedCall
 {
+    private const string Approved = "ironhive.approvedCall";
+
+    /// <summary>Whether this is a call a person has already answered for, with exactly these arguments.</summary>
+    public static bool IsRunning(FunctionInvocationContext context) => context.Arguments.Context?.ContainsKey(Approved) == true;
+
     private static readonly InvalidArgumentsMiddleware ArgumentCheck = new();
 
     // Unconfirmed: the call failed in a way that leaves open what it did - a time limit, a lost connection
@@ -41,7 +46,7 @@ internal static class ApprovedCall
         var context = new FunctionInvocationContext
         {
             Function = function,
-            Arguments = new AIFunctionArguments(arguments),
+            Arguments = new AIFunctionArguments(arguments) { Context = new Dictionary<object, object?> { [Approved] = true } },
             CallContent = new FunctionCallContent(wait.ToolUseId, wait.Tool, arguments),
         };
         try
@@ -92,7 +97,7 @@ internal static class ApprovedCall
     }
 
     // Cut off on the way - a time limit, a transport - rather than refused or failed by the work itself
-    private static bool MayHaveActed(Exception ex) => ex
+    private static bool MayHaveActed(Exception ex) => (ex is ToolFailedException told ? told.InnerException : ex)
         is TimeoutException or OperationCanceledException or HttpRequestException
         or (IOException and not (FileNotFoundException or DirectoryNotFoundException or PathTooLongException));
 
@@ -142,3 +147,6 @@ internal static class ApprovedCall
         _ => JsonSerializer.Serialize(result),
     };
 }
+
+/// <summary>A tool's failure with something said about it after the tool's own message; the failure itself is the inner exception.</summary>
+internal sealed class ToolFailedException(string message, Exception inner) : Exception(message, inner);

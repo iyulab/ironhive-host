@@ -1,5 +1,6 @@
 using IronHive.Agent.Mcp;
 using IronHive.Agent.Permissions;
+using IronHive.Cli.Hooks;
 
 namespace IronHive.Cli.Infrastructure;
 
@@ -10,8 +11,8 @@ namespace IronHive.Cli.Infrastructure;
 /// <para>
 /// The working folder is what the agent edits, and its content can arrive from outside (an upload, a checkout, a restore).
 /// By default the host lets that content configure the engine, after asking about its addresses and programs (<see cref="WorkspaceTrust"/>): <c>.ironhive/config.yaml</c>, <c>.env</c>,
-/// <c>.ironhive/permissions.*</c>, <c>.ironhive/plugins.*</c> and a <c>plugins.*</c> file at the folder root (an entry there
-/// names a program to start). A host that runs the agent in such a folder starts it with <c>--no-workspace-config</c> or
+/// <c>.ironhive/permissions.*</c>, <c>.ironhive/hooks.json</c>, <c>.ironhive/plugins.*</c> and a <c>plugins.*</c> file at the folder root
+/// (an entry there names a program to start). A host that runs the agent in such a folder starts it with <c>--no-workspace-config</c> or
 /// <c>IRONHIVE_NO_WORKSPACE_CONFIG=1</c>: none of those files is opened, a relative <c>skills.roots</c> entry or
 /// <c>delegation.agentsDirectory</c> is refused instead of resolved against the folder (a <c>skills.roots</c> entry may start with <c>~</c> or be absolute; the agents directory must be absolute), and the global
 /// <c>~/.ironhive/config.yaml</c> and the process environment configure the run alone.
@@ -73,6 +74,35 @@ public sealed class WorkspaceConfigPolicy
         PluginsFile is { } hostFile ? AgentLoopFactory.ReadHostPluginsFile(hostFile)
         : SkipsWorkingFolder ? null
         : Trust?.ReadPlugins();
+
+    /// <summary>
+    /// The hooks of this run: the ones in the IronHive home, then the folder's as far as they are read and approved. The home's file
+    /// is the person's own, so one that cannot be read fails the start - a check they wrote would otherwise silently not run.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The home's file cannot be used.</exception>
+    internal IReadOnlyList<(string File, HooksFile Content)> ReadHooks(string home)
+    {
+        var path = Path.Combine(home, HooksFile.Name);
+        var hooks = new List<(string File, HooksFile Content)>();
+        if (File.Exists(path))
+        {
+            try
+            {
+                hooks.Add((path, HooksFile.Parse(File.ReadAllBytes(path))));
+            }
+            catch (Exception ex) when (ex is FormatException or IOException or UnauthorizedAccessException)
+            {
+                throw new InvalidOperationException($"{path} cannot be used: {ex.Message}", ex);
+            }
+        }
+
+        if (!SkipsWorkingFolder && Trust is { } trust)
+        {
+            hooks.Add((WorkspaceTrust.HooksFileName, trust.ReadHooks()));
+        }
+
+        return hooks;
+    }
 
     /// <summary>True when no configuration is read from the working folder.</summary>
     public bool SkipsWorkingFolder { get; }
@@ -203,7 +233,7 @@ public sealed class WorkspaceConfigPolicy
     /// <summary>What a run with the switch on did not read, as one line for stderr.</summary>
     public static string Notice =>
         "Working-folder configuration is not read (--no-workspace-config): .env, .ironhive/config.yaml, .ironhive/permissions.*, " +
-        ".ironhive/plugins.* and plugins.* are skipped; a relative skills.roots entry or delegation.agentsDirectory is refused; " +
+        ".ironhive/plugins.*, plugins.* and .ironhive/hooks.json are skipped; a relative skills.roots entry or delegation.agentsDirectory is refused; " +
         "a shell rule that allows a git command asks instead (git follows the folder's own .git configuration).";
 
     /// <summary>The warning for <c>--auto-commit</c> under the switch: the host itself runs git in the folder.</summary>

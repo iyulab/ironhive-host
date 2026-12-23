@@ -5,6 +5,14 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to 0.x pre-1.0 versioning (breaking changes are expected).
 
+## [Unreleased]
+
+### Added
+- **Hooks: your own programs and MCP tools run at the moments of a CLI session.** `~/.ironhive/hooks.json` (and a folder's `.ironhive/hooks.json`, after you approved it)
+  takes the format of Claude Code's hooks for `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure` and `Stop`, with `command` and
+  `mcp_tool` hooks. A hook can add context to a prompt or refuse it, refuse a tool call, change its input or have it asked about, add to a result, and send the model
+  back to work before it stops. The chat, `run`, `-p` and `run --server` run them; nothing changes without a file. See «Hooks» in the README.
+
 ## 0.99.0 — 2026-12-23
 
 ### Changed

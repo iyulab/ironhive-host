@@ -42,6 +42,10 @@ public sealed partial class AgentLoopFactory : IHostAgentLoopFactory
     // The variables the plugins' header sources read. They are known only once the plugin file is read, after the shell tool
     // exists, so the tool asks for them before each command.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _pluginCredentialVariables = new(StringComparer.Ordinal);
+
+    /// <summary>The environment variables the commands of the shell tool do not get, as known now.</summary>
+    internal IEnumerable<string> HiddenVariables =>
+        [.. _shellToolOptions.RemoveEnvironmentVariables, .. _shellToolOptions.MoreEnvironmentVariablesToRemove?.Invoke() ?? []];
     private readonly IronHive.Agent.Mcp.IMcpElicitationHandler? _askUserHandler;
     private readonly Func<bool>? _askUserAvailable;
     private readonly PermissionConfig? _permissions;

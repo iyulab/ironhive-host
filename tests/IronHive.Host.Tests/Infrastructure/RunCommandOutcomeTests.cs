@@ -383,4 +383,42 @@ public sealed class RunCommandOutcomeTests
     {
         new RunCommand.Settings { MaxIterations = maxIterations, TimeoutSeconds = timeout }.Validate().Successful.Should().BeFalse();
     }
+
+    [Fact]
+    public async Task APromptAHookRefuses_IsAnError_AndNeverReachesTheModel()
+    {
+        using var folder = new Hooks.HookFolder();
+        var loop = Substitute.For<IAgentLoop>();
+        var factory = Substitute.For<IHostAgentLoopFactory>();
+        factory.CreateAsync(Arg.Any<AgentLoopFactoryOptions>(), Arg.Any<CancellationToken>()).Returns(loop);
+        var command = new RunCommand(factory, config: new IronHiveConfig(),
+            hooks: folder.Runner(IronHive.Cli.Hooks.HookEvent.UserPromptSubmit, "echo 'no tasks today' >&2; exit 2"));
+
+        var (exit, json) = await RunJsonAsync(command, new RunCommand.Settings { Prompt = "task", Json = true });
+
+        exit.Should().Be(1);
+        json.GetRawText().Should().Contain("no tasks today");
+        loop.DidNotReceiveWithAnyArgs().RunStreamingAsync(default(string)!, default, Ct);
+    }
+
+    [Fact]
+    public async Task AStopHook_MakesTheRunGoOn_AndItsRecordCoversEveryTurn()
+    {
+        using var folder = new Hooks.HookFolder();
+        var loop = Substitute.For<IAgentLoop>();
+        loop.RunStreamingAsync(Arg.Any<string>(), Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Replay([Final(TurnStopReason.Completed, Call(true))], Ct));
+        var factory = Substitute.For<IHostAgentLoopFactory>();
+        factory.CreateAsync(Arg.Any<AgentLoopFactoryOptions>(), Arg.Any<CancellationToken>()).Returns(loop);
+        var command = new RunCommand(factory, config: new IronHiveConfig(), hooks: folder.Runner(
+            IronHive.Cli.Hooks.HookEvent.Stop, "grep -q '\"stop_hook_active\":true' && exit 0; echo 'run the tests' >&2; exit 2"));
+
+        var (exit, json) = await RunJsonAsync(command, new RunCommand.Settings { Prompt = "task", Json = true });
+
+        exit.Should().Be(0);
+        json.GetProperty("content").GetString().Should().Be("answer\n\nanswer");
+        json.GetProperty("tool_calls").GetInt32().Should().Be(2);
+        json.GetProperty("usage").GetProperty("output_tokens").GetInt64().Should().Be(60);
+        loop.Received(1).RunStreamingAsync(Arg.Is<string>(text => text.Contains("run the tests")), Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>());
+    }
 }

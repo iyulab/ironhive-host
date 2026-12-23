@@ -20,7 +20,11 @@ internal static class WorkspaceTrustPrompt
             console.MarkupLine($"  [bold]{Literal(request.File)}[/]{(request.Changed ? " [yellow](changed since you approved it)[/]" : string.Empty)}");
             foreach (var line in request.Lines)
             {
-                console.MarkupLine($"    {Literal(line)}");
+                // Two columns: a long line that wraps stays right of the margin, so it cannot pass for an entry of its own.
+                console.Write(new Grid()
+                    .AddColumn(new GridColumn().NoWrap().Width(4).Padding(0, 0))
+                    .AddColumn(new GridColumn().Padding(0, 0))
+                    .AddRow(string.Empty, Literal(line)));
             }
         }
 

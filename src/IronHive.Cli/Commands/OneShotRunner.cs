@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using IronHive.Agent.Loop;
 using IronHive.Agent.Mode;
+using IronHive.Cli.Hooks;
 using IronHive.Cli.Infrastructure;
 using IronHive.Host.Config;
 using IronHive.Host.Session;
@@ -19,7 +20,8 @@ internal sealed class OneShotRunner(
     ISessionManager? sessions,
     IModeManager? modes,
     IronHiveConfig? config,
-    WorkspaceConfigPolicy workspace)
+    WorkspaceConfigPolicy workspace,
+    HookRunner? hooks = null)
 {
     public async Task<int> RunAsync(
         OneShotSettings settings, OneShotFormat format, PromptInput input, TextWriter stdout, TextWriter stderr, CancellationToken cancellationToken)
@@ -65,15 +67,20 @@ internal sealed class OneShotRunner(
 
             await output.StartAsync(session?.Id);
 
+            var hookTurns = new HookTurns(hooks ?? HookRunner.None);
+            await hookTurns.StartAsync(session?.Id, loop.History, linked.Token);
+            var asked = await hookTurns.PrepareAsync(prompt, linked.Token);
+
             // Per-turn options reach the model as system text and never enter the history, as in server mode.
             var options = instructions is null ? null : new ChatOptions { Instructions = instructions };
-            var turn = loop.RunStreamingAsync(prompt, options, linked.Token);
-            if (session is not null)
+            var recorder = session is null ? null : new SessionTurnRecorder(sessions!, session);
+            IAsyncEnumerable<AgentResponseChunk> Turn(string text)
             {
-                turn = new SessionTurnRecorder(sessions!, session).RecordAsync(prompt, turn, linked.Token);
+                var chunks = loop.RunStreamingAsync(text, options, linked.Token);
+                return recorder is null ? chunks : recorder.RecordAsync(text, chunks, linked.Token);
             }
 
-            await foreach (var chunk in turn)
+            await foreach (var chunk in hookTurns.RunAsync(Turn(asked), Turn, linked.Token))
             {
                 progress.Add(chunk);
                 await output.AddAsync(chunk);

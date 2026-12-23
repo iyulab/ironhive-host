@@ -2,6 +2,7 @@ using System.ComponentModel;
 using IronHive.Agent.Loop;
 using IronHive.Agent.Mode;
 using IronHive.Agent.Tracking;
+using IronHive.Cli.Hooks;
 using IronHive.Cli.Infrastructure;
 using IronHive.Host.Config;
 using IronHive.Host.Session;
@@ -24,6 +25,8 @@ public class DefaultCommand : AsyncCommand<DefaultCommand.Settings>
     private readonly IronHiveConfig _config;
     private readonly WorkspaceConfigPolicy _workspace;
     private readonly PromptInput _input;
+    private readonly HookRunner? _hooks;
+    private readonly HookTurns _hookTurns;
     private SessionTurnRecorder? _recorder;
 
     // Where the update notice goes: stdout of a one-shot run carries only its record, so the notice goes to stderr there.
@@ -37,8 +40,11 @@ public class DefaultCommand : AsyncCommand<DefaultCommand.Settings>
         ISessionManager sessionManager,
         IronHiveConfig config,
         WorkspaceConfigPolicy? workspace = null,
-        PromptInput? input = null)
+        PromptInput? input = null,
+        HookRunner? hooks = null)
     {
+        _hooks = hooks;
+        _hookTurns = new HookTurns(hooks ?? HookRunner.None);
         _input = input ?? PromptInput.Process;
         _workspace = workspace ?? WorkspaceConfigPolicy.ReadWorkingFolder;
         _factory = factory;
@@ -78,7 +84,7 @@ public class DefaultCommand : AsyncCommand<DefaultCommand.Settings>
             }
 
             using var interrupt = new ConsoleInterrupt(cancellationToken);
-            return await new OneShotRunner(_factory, _sessionManager, _modeManager, _config, _workspace)
+            return await new OneShotRunner(_factory, _sessionManager, _modeManager, _config, _workspace, _hooks)
                 .RunAsync(settings, settings.RequestedFormat, _input, Console.Out, Console.Error, interrupt.Token);
         }
         finally
@@ -152,6 +158,15 @@ public class DefaultCommand : AsyncCommand<DefaultCommand.Settings>
                 cts.Cancel();
                 AnsiConsole.MarkupLine("\n[yellow]Interrupting... (press Ctrl+C again to force exit)[/]");
             };
+
+            try
+            {
+                await _hookTurns.StartAsync(session.Id, agentLoop.History, cts.Token);
+            }
+            catch (OperationCanceledException) when (cts.IsCancellationRequested)
+            {
+                return RunOutcome.Cancelled;
+            }
 
             return await RunInteractiveAsync(settings, agentLoop, _usageTracker, cts.Token);
         }
@@ -284,16 +299,19 @@ public class DefaultCommand : AsyncCommand<DefaultCommand.Settings>
 
             try
             {
+                var asked = await _hookTurns.PrepareAsync(prompt, cancellationToken);
                 if (settings.NoStream)
                 {
                     // Non-streaming mode
-                    var response = await RunAndRecordAsync(agentLoop, prompt, cancellationToken);
-                    DisplayNonStreamingResponse(response, settings, usageTracker);
+                    await foreach (var response in _hookTurns.RunAsync(asked, text => RunAndRecordAsync(agentLoop, text, cancellationToken), cancellationToken))
+                    {
+                        DisplayNonStreamingResponse(response, settings, usageTracker);
+                    }
                 }
                 else
                 {
                     // Streaming mode
-                    await DisplayStreamingResponseAsync(agentLoop, prompt, settings, cancellationToken);
+                    await DisplayStreamingResponseAsync(agentLoop, asked, settings, cancellationToken);
                 }
             }
             catch (OperationCanceledException)
@@ -360,7 +378,8 @@ public class DefaultCommand : AsyncCommand<DefaultCommand.Settings>
         var hasOutput = false;
         var hasThinking = false;
 
-        await foreach (var chunk in Record(prompt, agentLoop.RunStreamingAsync(prompt, cancellationToken), cancellationToken))
+        IAsyncEnumerable<AgentResponseChunk> Turn(string text) => Record(text, agentLoop.RunStreamingAsync(text, cancellationToken), cancellationToken);
+        await foreach (var chunk in _hookTurns.RunAsync(Turn(prompt), Turn, cancellationToken))
         {
             // Handle thinking output (if --show-thinking is enabled)
             if (settings.ShowThinking && !string.IsNullOrEmpty(chunk.ThinkingDelta))

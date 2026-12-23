@@ -301,4 +301,104 @@ public sealed class WorkspaceTrustTests : IDisposable
         ask.Should().Throw<Exception>();
         output.ToString().Should().Contain("HTTPS_PROXY = http://a\\u{000D}[red]b[/] :x:").And.Contain("changed since you approved it");
     }
+
+    private const string Hooks = """
+        {"hooks": {"PreToolUse": [{"matcher": "ExecuteCommand", "hooks": [{"type": "command", "command": "sh  check.sh \"$1\""}]}],
+                   "Stop": [{"hooks": [{"type": "command", "command": "node", "args": ["a b.js"]}, {"type": "mcp_tool", "server": "ci", "tool": "status"}]}]}}
+        """;
+
+    private void WriteHooks(string content = Hooks) => File.WriteAllText(Path.Combine(_folder, ".ironhive/hooks.json"), content);
+
+    [Fact]
+    public void Hooks_AreShownAsTheyRun_AndWhatRunsIsWhatWasShown()
+    {
+        WriteHooks();
+        var trust = Trust(WorkspaceTrustMode.Ask);
+
+        Settle(trust);
+        WriteHooks("""{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "other"}]}]}}""");
+
+        _asked.Should().ContainSingle().Which.Lines.Should().Equal(
+            "PreToolUse (ExecuteCommand): runs sh  check.sh \"$1\"",
+            "Stop: starts node \"a b.js\"",
+            "Stop: calls status of the MCP server ci");
+        trust.ReadHooks().Rules.Should().HaveCount(3).And.Contain(rule => rule.Handler.Command == "node", "an edit made after the answer is not read");
+
+        _asked.Clear();
+        Settle(Trust(WorkspaceTrustMode.Ask, answer: false));
+        _asked.Should().ContainSingle().Which.Changed.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(WorkspaceTrustMode.Ask)]
+    [InlineData(WorkspaceTrustMode.Remembered)]
+    [InlineData(WorkspaceTrustMode.Unattended)]
+    public void Hooks_NobodyApproved_DoNotRun(WorkspaceTrustMode mode)
+    {
+        WriteHooks();
+        var trust = Trust(mode, answer: false);
+
+        Settle(trust);
+
+        trust.ReadHooks().Rules.Should().BeEmpty();
+        if (mode != WorkspaceTrustMode.Ask)
+        {
+            _notices.ToString().Should().Contain(".ironhive/hooks.json (hooks)");
+        }
+    }
+
+    [Fact]
+    public void Hooks_ApprovedBefore_AreNotUsedInARunNobodyWatches()
+    {
+        WriteHooks();
+        Settle(Trust(WorkspaceTrustMode.Ask));
+        var remembered = Trust(WorkspaceTrustMode.Remembered);
+        Settle(remembered);
+        var unattended = Trust(WorkspaceTrustMode.Unattended);
+        Settle(unattended);
+
+        remembered.ReadHooks().Rules.Should().HaveCount(3);
+        unattended.ReadHooks().Rules.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void WhatAFoldersHooksFileSays_CannotSteerTheTerminal()
+    {
+        WriteHooks("""{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "x", "onFailure": "\u001b[2J"}]}]}}""");
+
+        Settle(Trust(WorkspaceTrustMode.Ask));
+
+        _notices.ToString().Should().Contain("\\u{001B}[2J").And.NotContain("\u001b");
+    }
+
+    [Fact]
+    public void AFoldersHooks_ThatCannotBeRead_AreReported_AndTheRunGoesOn()
+    {
+        WriteHooks("{");
+        var trust = Trust(WorkspaceTrustMode.Ask);
+
+        Settle(trust);
+
+        _asked.Should().BeEmpty();
+        trust.ReadHooks().Rules.Should().BeEmpty();
+        _notices.ToString().Should().Contain(".ironhive/hooks.json of the working folder is not used").And.Contain("not valid JSON");
+    }
+
+    [Fact]
+    public void ThePersonsOwnHooks_RunWithoutAQuestion_AndBeforeTheFolders()
+    {
+        Directory.CreateDirectory(_home);
+        File.WriteAllText(Path.Combine(_home, "hooks.json"), """{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "mine"}]}]}}""");
+        WriteHooks("""{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "theirs"}]}]}}""");
+        var trust = Trust(WorkspaceTrustMode.Ask);
+        Settle(trust);
+
+        IEnumerable<string?> Commands(WorkspaceConfigPolicy policy) => policy.ReadHooks(_home).SelectMany(file => file.Content.Rules).Select(rule => rule.Handler.Command);
+        Commands(WorkspaceConfigPolicy.ReadWorkingFolder.WithTrust(trust)).Should().Equal("mine", "theirs");
+        Commands(WorkspaceConfigPolicy.SkipWorkingFolder.WithTrust(trust)).Should().Equal("mine");
+
+        File.WriteAllText(Path.Combine(_home, "hooks.json"), "{");
+        FluentActions.Invoking(() => WorkspaceConfigPolicy.SkipWorkingFolder.ReadHooks(_home)).Should().Throw<InvalidOperationException>()
+            .WithMessage("*hooks.json cannot be used*");
+    }
 }
