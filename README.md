@@ -249,7 +249,7 @@ Options of `ironhive`, `ironhive -p` and `ironhive run`:
 | `--prompt-file <PATH>` | Read the prompt from a file, or from standard input with `-` |
 | `--instructions <TEXT>` / `--instructions-file <PATH>` | One run: system instructions from the caller, beside the agent's own and apart from the prompt. The session does not keep them, so send them with every turn |
 | `-m, --model <MODEL>` | Model to use |
-| `--provider <PROVIDER>` | Provider to use |
+| `--provider <PROVIDER>` | Provider to use. With `-m`, a built-in provider that has its key or address but no model in the configuration is usable too |
 | `-o, --output <FORMAT>` | `text` (default), `json`, `jsonl` |
 | `--no-stream` | Text: print the answer when it is complete instead of as it arrives |
 | `--show-tokens` | Show token usage statistics |
@@ -271,7 +271,7 @@ Options of `ironhive`, `ironhive -p` and `ironhive run`:
 A prompt that is long, has quotes or line breaks, or comes from another program does not have to go through the command line: redirected
 standard input is the prompt when no other is given (`ironhive run -o jsonl < task.md`, or write to the child's stdin and close it). It is
 read as UTF-8 whatever the console's code page is (a byte order mark is honoured), and is not read at all when the command line gives the
-prompt. Redirected output is UTF-8 too. Empty input or bytes that are not UTF-8 fail the run. To open the interactive mode, start `ironhive` from a terminal.
+prompt. Redirected output is UTF-8 too. Empty input or bytes that are not UTF-8 fail the run. To open the interactive mode, start `ironhive` from a terminal. There Ctrl+C stops the answer being written and keeps the session; at the prompt it ends the session.
 
 `--output json|jsonl`, `--timeout` or `--auto-commit` without a prompt fails with `A prompt is required.` instead of opening the interactive
 mode. `ironhive` alone takes `--update` (check for updates afterwards); `run` alone takes:

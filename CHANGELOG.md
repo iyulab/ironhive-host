@@ -7,6 +7,16 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
 
 ## Unreleased
 
+### Changed
+- **`SessionManager.RestoreContextAsync` returns a text and the call written right after it as one message.** This is so since 0.103.0, whose notes did not
+  say it: they were two messages before. Migration: read `Contents` of an assistant message, and do not count messages.
+
+### Fixed
+- **Ctrl+C in the interactive session stops the answer being written and keeps the session.** It said «Ready for next input» and ended the session. At the
+  prompt it ends the session, at once: it waited for another key before. A second press before the answer has stopped still ends the process.
+- **`--provider <name> -m <model>` works with a provider that has no model in the configuration.** It failed with «its model is not set» although the command
+  named one. In one-shot, interactive and `--server` runs. A configured model is still replaced by `-m` for that run only.
+
 ### Dependencies
 - Re-pinned sibling package(s) `IronHive.Abstractions` 0.88.0 -> 0.89.0, `IronHive.Core` 0.88.0 -> 0.89.0, `IronHive.Extensions.AI` 0.88.0 -> 0.89.0, `IronHive.Providers.Anthropic` 0.88.0 -> 0.89.0, `IronHive.Providers.Declarations` 0.88.0 -> 0.89.0, `IronHive.Providers.GoogleAI` 0.88.0 -> 0.89.0, `IronHive.Providers.OpenAI` 0.88.0 -> 0.89.0, `IronHive.Providers.OpenAI.Compatible` 0.88.0 -> 0.89.0.
 

@@ -29,6 +29,10 @@ public class DefaultCommand : AsyncCommand<DefaultCommand.Settings>
     private readonly HookTurns _hookTurns;
     private SessionTurnRecorder? _recorder;
 
+    // How Ctrl+C reaches an interactive session; a test presses it itself.
+    internal Func<CancellationToken, SessionInterrupt> Interrupts { get; init; } =
+        outer => new SessionInterrupt(line => AnsiConsole.MarkupLine($"\n[yellow]{Markup.Escape(line)}[/]"), outer);
+
     // Where the update notice goes: stdout of a one-shot run carries only its record, so the notice goes to stderr there.
     private IAnsiConsole _notices = AnsiConsole.Console;
 
@@ -140,35 +144,17 @@ public class DefaultCommand : AsyncCommand<DefaultCommand.Settings>
             _recorder = new SessionTurnRecorder(_sessionManager, session);
             await AgentRunSetup.EnterModeAsync(settings, _modeManager, Notice);
 
-            // Set up Ctrl+C handler for graceful shutdown
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            var cancelCount = 0;
-            Console.CancelKeyPress += (_, e) =>
-            {
-                cancelCount++;
-                if (cancelCount >= 2)
-                {
-                    // Force exit on second Ctrl+C
-                    AnsiConsole.MarkupLine("\n[red]Force exit.[/]");
-                    Environment.Exit(130);
-                    return;
-                }
-
-                e.Cancel = true;
-                cts.Cancel();
-                AnsiConsole.MarkupLine("\n[yellow]Interrupting... (press Ctrl+C again to force exit)[/]");
-            };
-
+            using var interrupt = Interrupts(cancellationToken);
             try
             {
-                await _hookTurns.StartAsync(session.Id, agentLoop.History, cts.Token);
+                await _hookTurns.StartAsync(session.Id, agentLoop.History, interrupt.Session);
             }
-            catch (OperationCanceledException) when (cts.IsCancellationRequested)
+            catch (OperationCanceledException) when (interrupt.Session.IsCancellationRequested)
             {
                 return RunOutcome.Cancelled;
             }
 
-            return await RunInteractiveAsync(settings, agentLoop, _usageTracker, cts.Token);
+            return await RunInteractiveAsync(settings, agentLoop, _usageTracker, interrupt);
         }
         finally
         {
@@ -226,12 +212,12 @@ public class DefaultCommand : AsyncCommand<DefaultCommand.Settings>
         return response;
     }
 
-    private async Task<int> RunInteractiveAsync(Settings settings, IAgentLoop agentLoop, IUsageTracker usageTracker, CancellationToken cancellationToken)
+    private async Task<int> RunInteractiveAsync(Settings settings, IAgentLoop agentLoop, IUsageTracker usageTracker, SessionInterrupt interrupt)
     {
         AnsiConsole.Write(new FigletText("IronHive")
             .Color(Color.Yellow));
 
-        AnsiConsole.MarkupLine("[grey]Type 'exit' or press Ctrl+C to quit.[/]");
+        AnsiConsole.MarkupLine("[grey]Type 'exit' or press Ctrl+C to quit. While an answer is written, Ctrl+C stops that answer.[/]");
         if (settings.ShowThinking)
         {
             AnsiConsole.MarkupLine("[grey]Thinking mode: [yellow]enabled[/][/]");
@@ -246,18 +232,16 @@ public class DefaultCommand : AsyncCommand<DefaultCommand.Settings>
         }
         AnsiConsole.WriteLine();
 
-        // Create a linked token source for per-request cancellation
-        using var requestCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-
-        // cancellation-ends-loop: Ctrl+C quits the interactive session, like typing 'exit'
-        while (!cancellationToken.IsCancellationRequested)
+        // cancellation-ends-loop: Ctrl+C at the prompt quits the interactive session, like typing 'exit'
+        while (!interrupt.Session.IsCancellationRequested)
         {
             string prompt;
             try
             {
-                prompt = AnsiConsole.Prompt(
+                prompt = await AnsiConsole.PromptAsync(
                     new TextPrompt<string>("[green]>[/] ")
-                        .AllowEmpty());
+                        .AllowEmpty(),
+                    interrupt.Session);
             }
             catch (OperationCanceledException)
             {
@@ -297,6 +281,8 @@ public class DefaultCommand : AsyncCommand<DefaultCommand.Settings>
                 continue;
             }
 
+            using var turn = interrupt.BeginTurn();
+            var cancellationToken = turn.Token;
             try
             {
                 var asked = await _hookTurns.PrepareAsync(prompt, cancellationToken);
@@ -314,13 +300,15 @@ public class DefaultCommand : AsyncCommand<DefaultCommand.Settings>
                     await DisplayStreamingResponseAsync(agentLoop, asked, settings, cancellationToken);
                 }
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                AnsiConsole.WriteLine();
-                AnsiConsole.MarkupLine("[yellow]Request cancelled. Ready for next input.[/]");
-                AnsiConsole.WriteLine();
-                // Continue the loop - don't exit on single request cancellation
-                continue;
+                // The answer was stopped, or the session was ended from outside - then the loop ends.
+                if (!interrupt.Session.IsCancellationRequested)
+                {
+                    AnsiConsole.WriteLine();
+                    AnsiConsole.MarkupLine("[yellow]Answer stopped. Ready for next input.[/]");
+                    AnsiConsole.WriteLine();
+                }
             }
             catch (Exception ex)
             {
