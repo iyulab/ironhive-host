@@ -93,6 +93,12 @@ public static class ServiceCollectionExtensions
     /// <param name="services">The container.</param>
     /// <param name="workspace">Whether the working folder configures this run; decided once by the caller (see <see cref="WorkspaceConfigPolicy"/>).</param>
     public static IServiceCollection AddIronHiveServices(this IServiceCollection services, WorkspaceConfigPolicy workspace)
+        => services.AddIronHiveServices(workspace, selection: null);
+
+    /// <param name="services">The container.</param>
+    /// <param name="workspace">Whether the working folder configures this run.</param>
+    /// <param name="selection">The provider and model the command line names; completes a provider block that lacks only its model.</param>
+    internal static IServiceCollection AddIronHiveServices(this IServiceCollection services, WorkspaceConfigPolicy workspace, ProviderSelection? selection)
     {
         ArgumentNullException.ThrowIfNull(workspace);
         // ~/.ironhive, or the folder IRONHIVE_HOME names (a relative value fails the start here)
@@ -159,6 +165,7 @@ public static class ServiceCollectionExtensions
             readProjectFiles: !workspace.SkipsWorkingFolder, permissionsFile: workspace.PermissionsFile, approveProjectSettings: approve).Load();
         // A shell rule that allows git asks instead under the switch: git follows the folder's own .git configuration.
         workspace.AskBeforeGit(config.Permissions);
+        selection?.Complete(config);
         services.AddSingleton(config);
         // The commands that read and write config.yaml later (`get`, `set`, `config`, `doctor`) get a manager that logs
         // through the application's logging; the bootstrap factory above is disposed when this method returns.

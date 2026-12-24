@@ -6,12 +6,14 @@ namespace IronHive.Host.Config;
 /// <param name="Aliases">Other names it answers to.</param>
 /// <param name="IsConfigured">Whether the block is complete enough to register the provider.</param>
 /// <param name="Model">The block's model.</param>
+/// <param name="SetModel">Sets the block's model.</param>
 internal sealed record ProviderBlock(
     string Name,
     string Section,
     IReadOnlyList<string> Aliases,
     Func<IronHiveConfig, bool> IsConfigured,
-    Func<IronHiveConfig, string?> Model);
+    Func<IronHiveConfig, string?> Model,
+    Action<IronHiveConfig, string> SetModel);
 
 /// <summary>
 /// The remote providers an <see cref="IronHiveConfig"/> can configure, in the order the default provider is chosen (the
@@ -22,14 +24,14 @@ internal static class ProviderBlocks
 {
     public static IReadOnlyList<ProviderBlock> All { get; } =
     [
-        new("gpustack", "gpuStack", [], c => c.GpuStack.IsConfigured, c => c.GpuStack.Model),
-        new("openaiCompatible", "openaiCompatible", ["openai-compatible"], c => c.OpenAICompatible.IsConfigured, c => c.OpenAICompatible.Model),
-        new("openai", "openai", [], c => c.OpenAI.IsConfigured, c => c.OpenAI.Model),
-        new("anthropic", "anthropic", ["claude"], c => c.Anthropic.IsConfigured, c => c.Anthropic.Model),
-        new("google", "googleai", ["gemini"], c => c.GoogleAI.IsConfigured, c => c.GoogleAI.Model),
-        new("xai", "xai", ["grok"], c => c.Xai.IsConfigured, c => c.Xai.Model),
-        new("ollama", "ollama", [], c => c.Ollama.IsConfigured, c => c.Ollama.Model),
-        new("lmstudio", "lmstudio", [], c => c.LMStudio.IsConfigured, c => c.LMStudio.Model),
+        new("gpustack", "gpuStack", [], c => c.GpuStack.IsConfigured, c => c.GpuStack.Model, (c, model) => c.GpuStack.Model = model),
+        new("openaiCompatible", "openaiCompatible", ["openai-compatible"], c => c.OpenAICompatible.IsConfigured, c => c.OpenAICompatible.Model, (c, model) => c.OpenAICompatible.Model = model),
+        new("openai", "openai", [], c => c.OpenAI.IsConfigured, c => c.OpenAI.Model, (c, model) => c.OpenAI.Model = model),
+        new("anthropic", "anthropic", ["claude"], c => c.Anthropic.IsConfigured, c => c.Anthropic.Model, (c, model) => c.Anthropic.Model = model),
+        new("google", "googleai", ["gemini"], c => c.GoogleAI.IsConfigured, c => c.GoogleAI.Model, (c, model) => c.GoogleAI.Model = model),
+        new("xai", "xai", ["grok"], c => c.Xai.IsConfigured, c => c.Xai.Model, (c, model) => c.Xai.Model = model),
+        new("ollama", "ollama", [], c => c.Ollama.IsConfigured, c => c.Ollama.Model, (c, model) => c.Ollama.Model = model),
+        new("lmstudio", "lmstudio", [], c => c.LMStudio.IsConfigured, c => c.LMStudio.Model, (c, model) => c.LMStudio.Model = model),
     ];
 
     /// <summary>The configured blocks, in default order: the named blocks, then the declared providers in list order.</summary>
@@ -40,7 +42,7 @@ internal static class ProviderBlocks
     /// is still listed here when complete - the registration refuses the whole list, so nothing is dropped silently.
     /// </summary>
     public static IEnumerable<ProviderBlock> Declared(IronHiveConfig config) =>
-        config.Providers.Where(e => e.IsConfigured).Select(e => new ProviderBlock(e.Id!.Trim(), "providers", [], _ => true, _ => e.Model)).ToList();
+        config.Providers.Where(e => e.IsConfigured).Select(e => new ProviderBlock(e.Id!.Trim(), "providers", [], _ => true, _ => e.Model, (_, model) => e.Model = model)).ToList();
 
     /// <summary>The entries of the <c>providers:</c> list as configured, for the registration to build from.</summary>
     internal static IReadOnlyList<DeclaredProviderConfig> DeclaredEntries(IronHiveConfig config) => config.Providers;

@@ -32,7 +32,7 @@ internal static class ServerStartFailure
         }
 
         var lacks = string.IsNullOrWhiteSpace(block.Model(config))
-            ? $"its model is not set ('model' under '{block.Section}' in config.yaml, or the provider's *_MODEL variable)"
+            ? $"its model is not set (-m, 'model' under '{block.Section}' in config.yaml, or the provider's *_MODEL variable)"
             : $"its settings under '{block.Section}' in config.yaml (or the provider's environment variables) are incomplete";
         return $"Provider '{block.Name}' is built in but not configured: {lacks}.";
     }

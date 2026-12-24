@@ -41,7 +41,7 @@ try
             Environment.GetEnvironmentVariable(WorkspaceConfigPolicy.EnvironmentVariable),
             Environment.GetEnvironmentVariable(WorkspaceConfigPolicy.PluginsFileEnvironmentVariable),
             Environment.GetEnvironmentVariable(WorkspaceConfigPolicy.PermissionsFileEnvironmentVariable))
-            .WithTrust(trust));
+            .WithTrust(trust), ProviderSelection.From(args));
     }
 
     var registrar = new TypeRegistrar(services, runsAgent);

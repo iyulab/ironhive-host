@@ -57,6 +57,25 @@ public sealed class ProviderStartupProgramTests : IDisposable
         Directory.Exists(sessions).Should().BeFalse("nothing is written for a session that never started");
     }
 
+    [Theory]
+    [InlineData("claude-x", true)]
+    [InlineData(null, false)]
+    public async Task AProviderWithAKeyAndNoModel_IsUsable_WhenTheCommandLineNamesTheModel(string? model, bool usable)
+    {
+        await using var services = Assemble("anthropic:\n  apiKey: k\n", new ProviderSelection("anthropic", model)).BuildServiceProvider();
+
+        (services.GetRequiredService<IronHiveConfig>().Anthropic.Model == model).Should().BeTrue();
+        var use = () => services.GetRequiredService<IChatClientFactory>().CreateAsync("anthropic", model, Ct);
+        if (usable)
+        {
+            (await use()).Should().NotBeNull();
+        }
+        else
+        {
+            await use.Should().ThrowAsync<ArgumentException>();
+        }
+    }
+
     [Fact]
     public async Task NamingARejectedEntry_SaysWhatTheConfigurationLacks()
     {
@@ -125,13 +144,13 @@ public sealed class ProviderStartupProgramTests : IDisposable
         ProviderBlocks.Problems(config).Should().Equal(problem is null ? [] : [problem]);
     }
 
-    private ServiceCollection Assemble(string yaml)
+    private ServiceCollection Assemble(string yaml, ProviderSelection? selection = null)
     {
         Directory.CreateDirectory(Path.Combine(_folder, ".ironhive"));
         File.WriteAllText(Path.Combine(_folder, ".ironhive", "config.yaml"), yaml);
         Directory.SetCurrentDirectory(_folder);
         var services = new ServiceCollection();
-        services.AddIronHiveServices(ApprovedFolder.Policy(_folder));
+        services.AddIronHiveServices(ApprovedFolder.Policy(_folder), selection);
         return services;
     }
 }

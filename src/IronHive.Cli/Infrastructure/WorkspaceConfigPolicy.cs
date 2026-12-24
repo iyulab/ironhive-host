@@ -217,7 +217,7 @@ public sealed class WorkspaceConfigPolicy
 
     // "--option value", "--option=value" or "--option:value" - every form the parser accepts. The value is the next token, whatever it looks like; a missing one reads as an
     // empty value (the parser refuses it).
-    private static bool TryReadValue(List<string> tokens, ref int index, string option, out string value)
+    internal static bool TryReadValue(List<string> tokens, ref int index, string option, out string value)
     {
         var argument = tokens[index];
         if (string.Equals(argument, option, StringComparison.Ordinal))
