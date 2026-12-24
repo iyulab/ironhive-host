@@ -7,6 +7,12 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
 
 ## Unreleased
 
+### Added
+- **A model can ask for a tool that tool retrieval left out: `toolRetrieval.search.enabled`** (off by default; needs `toolRetrieval.enabled`). A request that
+  did not send every registered tool then also offers the read-only `search_tools`, and the model can call what it finds from its next step on, through the same
+  approval gate and permission rules. `maxResults`, `minRelevanceScore` and `maxToolsPerTurn` set the limits. While it is on, a tool that a permission rule
+  denies by name is not sent at all; a search names it as not permitted here.
+
 ### Changed
 - **`SessionManager.RestoreContextAsync` returns a text and the call written right after it as one message.** This is so since 0.103.0, whose notes did not
   say it: they were two messages before. Migration: read `Contents` of an assistant message, and do not count messages.

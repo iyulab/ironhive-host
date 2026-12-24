@@ -1074,6 +1074,37 @@ public sealed class ToolRetrievalHostConfig
     /// names and aliases change the set whatever this is.
     /// </summary>
     public float? StickyChangeScore { get; set; }
+
+    /// <summary>
+    /// The <c>search</c> subsection: lets the model ask the registered tools that retrieval left out of a request for the ones it
+    /// needs, inside the turn (<c>IronHive.Agent.Context.ToolSearchOptions</c>). Needs <see cref="Enabled"/>; off unless
+    /// <see cref="ToolSearchHostConfig.Enabled"/> is <c>true</c>.
+    /// </summary>
+    public ToolSearchHostConfig Search { get; set; } = new();
+}
+
+/// <summary>
+/// The <c>toolRetrieval.search</c> subsection: a request that left registered tools out also offers the read-only
+/// <c>search_tools</c> tool, so a model that cannot find what it needs among the tools it was sent can ask for it instead of
+/// concluding that the capability does not exist. The tools a search returns are called through the same approval gate and
+/// permission rules as any tool; a tool that a permission rule denies by name is never offered - not in the first selection, not
+/// through a search (a search names it as not permitted here, with the reason). Only reached when
+/// <see cref="ToolRetrievalHostConfig.Enabled"/> is <c>true</c>. The relevance floor is on the retriever's scale: the CLI's
+/// keyword retriever suits the default; a negative count or a floor outside 0-1 is a configuration error.
+/// </summary>
+public sealed class ToolSearchHostConfig
+{
+    /// <summary><c>true</c> turns tool search on; unset (the default) or <c>false</c> leaves requests exactly as retrieval selected them.</summary>
+    public bool? Enabled { get; set; }
+
+    /// <summary>The most tools one search returns (0 = the library default, 5).</summary>
+    public int MaxResults { get; set; }
+
+    /// <summary>The least relevance (0-1) a tool needs to be returned by a search (unset = the library default, 0.001: any tool the search matched at all).</summary>
+    public float? MinRelevanceScore { get; set; }
+
+    /// <summary>The most tools searches may add to one turn in total (0 = the library default, 20).</summary>
+    public int MaxToolsPerTurn { get; set; }
 }
 
 /// <summary>

@@ -54,6 +54,7 @@ public sealed partial class AgentLoopFactory : IHostAgentLoopFactory, IDisposabl
     private readonly UsageLimitsConfig? _budget;
     private readonly AgentsMdHostConfig? _agentsMd;
     private readonly ToolRetrievalHostConfig? _toolRetrieval;
+    private readonly IronHive.Agent.Context.IToolAvailability? _toolAvailability;
     private readonly ChatBehaviorConfig _chatBehavior;
     private readonly DelegationHostConfig? _delegation;
     private readonly IChatClientFactory? _plainClients;
@@ -123,9 +124,11 @@ public sealed partial class AgentLoopFactory : IHostAgentLoopFactory, IDisposabl
         IronHive.Agent.Mcp.IMcpElicitationHandler? askUserHandler = null,
         Func<bool>? askUserAvailable = null,
         WorkspaceConfigPolicy? workspace = null,
-        IronHive.Agent.Mode.IToolCallPolicy? toolCallPolicy = null)
+        IronHive.Agent.Mode.IToolCallPolicy? toolCallPolicy = null,
+        IronHive.Agent.Context.IToolAvailability? toolAvailability = null)
     {
         _toolCallPolicy = toolCallPolicy;
+        _toolAvailability = toolAvailability;
         _workspace = workspace ?? WorkspaceConfigPolicy.ReadWorkingFolder;
         _askUserHandler = askUserHandler;
         _askUserAvailable = askUserAvailable;
@@ -333,7 +336,7 @@ public sealed partial class AgentLoopFactory : IHostAgentLoopFactory, IDisposabl
             Tools = tools,
             // Prices the usage the budget counts (TokenMeter catalog); an unknown model is counted in tokens only.
             ModelId = modelId,
-            ToolRetrievalOptions = ToolRetrievalOptionsFrom(_toolRetrieval),
+            ToolRetrievalOptions = ToolRetrievalOptionsFrom(_toolRetrieval, _toolAvailability),
         };
 
         // Create ThinkingAgentLoop with IndexThinking support
@@ -392,7 +395,8 @@ public sealed partial class AgentLoopFactory : IHostAgentLoopFactory, IDisposabl
     }
 
     /// <summary>The library options for the configured section, or <c>null</c> when tool retrieval is off.</summary>
-    internal static IronHive.Agent.Context.ToolRetrievalOptions? ToolRetrievalOptionsFrom(ToolRetrievalHostConfig? config)
+    internal static IronHive.Agent.Context.ToolRetrievalOptions? ToolRetrievalOptionsFrom(
+        ToolRetrievalHostConfig? config, IronHive.Agent.Context.IToolAvailability? availability = null)
     {
         if (config?.Enabled != true)
         {
@@ -408,6 +412,41 @@ public sealed partial class AgentLoopFactory : IHostAgentLoopFactory, IDisposabl
             AlwaysInclude = config.AlwaysInclude.Count > 0 ? [.. config.AlwaysInclude] : null,
             StickyToolLimit = config.StickyToolLimit,
             StickyChangeScore = config.StickyChangeScore ?? defaults.StickyChangeScore,
+            ToolSearch = ToolSearchOptionsFrom(config.Search, availability),
+        };
+    }
+
+    /// <summary>The library options for <c>toolRetrieval.search</c>, or <c>null</c> when tool search is off.</summary>
+    private static IronHive.Agent.Context.ToolSearchOptions? ToolSearchOptionsFrom(
+        ToolSearchHostConfig? config, IronHive.Agent.Context.IToolAvailability? availability)
+    {
+        if (config?.Enabled != true)
+        {
+            return null;
+        }
+
+        if (config.MaxResults < 0)
+        {
+            throw new InvalidOperationException($"toolRetrieval.search.maxResults must be 0 (the default) or more, not {config.MaxResults}.");
+        }
+
+        if (config.MaxToolsPerTurn < 0)
+        {
+            throw new InvalidOperationException($"toolRetrieval.search.maxToolsPerTurn must be 0 (the default) or more, not {config.MaxToolsPerTurn}.");
+        }
+
+        if (config.MinRelevanceScore is < 0f or > 1f)
+        {
+            throw new InvalidOperationException($"toolRetrieval.search.minRelevanceScore must be between 0 and 1, not {config.MinRelevanceScore}.");
+        }
+
+        var defaults = new IronHive.Agent.Context.ToolSearchOptions();
+        return defaults with
+        {
+            MaxResults = config.MaxResults > 0 ? config.MaxResults : defaults.MaxResults,
+            MinRelevanceScore = config.MinRelevanceScore ?? defaults.MinRelevanceScore,
+            MaxToolsPerTurn = config.MaxToolsPerTurn > 0 ? config.MaxToolsPerTurn : defaults.MaxToolsPerTurn,
+            Availability = availability,
         };
     }
 

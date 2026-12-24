@@ -276,7 +276,11 @@ public static class ServiceCollectionExtensions
                 askUserHandler: sp.GetService<IMcpElicitationHandler>(),
                 askUserAvailable: () => sp.GetRequiredService<HitlBridge>().IsAttached,
                 workspace: workspace,
-                toolCallPolicy: sp.GetService<IToolCallPolicy>());
+                toolCallPolicy: sp.GetService<IToolCallPolicy>(),
+                // A tool a permission rule denies by name is never offered: not in the first selection, not through a tool search.
+                toolAvailability: new PolicyToolAvailability(
+                    new IronHive.Agent.Permissions.PermissionEvaluator(config.Permissions),
+                    sp.GetService<IMcpPluginManager>() is { } mcp ? mcp.IsMcpTool : null));
         });
 
         // Error recovery for the loops the factory builds. TryAdd keeps an embedder's own registration.
