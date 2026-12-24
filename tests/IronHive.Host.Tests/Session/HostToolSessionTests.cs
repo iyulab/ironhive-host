@@ -88,7 +88,8 @@ public sealed class HostToolSessionTests : IDisposable
 
         var callAt = history.ToList().FindIndex(m => m.Contents.OfType<FunctionCallContent>().Any());
         callAt.Should().BeGreaterThan(0);
-        history[callAt - 1].Text.Should().Be("Let me check the page.", "the text precedes the call it introduced");
+        history[callAt].Text.Should().Be("Let me check the page.", "the text and the call it introduced are one message, as the model sent them");
+        history[callAt].Contents.Select(c => c.GetType()).Should().Equal([typeof(TextContent), typeof(FunctionCallContent)], "the text precedes the call");
         history[callAt + 1].Role.Should().Be(ChatRole.Tool, "the result is the very next message after its call");
         ResultIds(history).Should().Equal("c1");
         HistoryRepair.CloseUnansweredCalls(history, skipCallIds: []).Should().BeSameAs(history, "nothing is left open to close");

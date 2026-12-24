@@ -102,7 +102,10 @@ public sealed class StoredSessionReader
     }
 
     // Only what a conversation view shows: bookkeeping entries (start, end, resume, approval waits) are not part of it.
-    private static SessionEntryItem? ToItem(TranscriptEntry entry) => entry switch
+    private static SessionEntryItem? ToItem(TranscriptEntry entry) =>
+        Shape(entry) is { } item ? item with { RecordedAt = entry.Timestamp } : null;
+
+    private static SessionEntryItem? Shape(TranscriptEntry entry) => entry switch
     {
         UserMessageEntry { Outcome: { } outcome } note =>
             new SessionEntryItem(

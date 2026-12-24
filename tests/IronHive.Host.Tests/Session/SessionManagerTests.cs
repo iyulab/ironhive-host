@@ -386,6 +386,94 @@ public class SessionManagerTests : IDisposable
     }
 
     [Fact]
+    public async Task DeleteSessionAsync_RemovesTheLogsOfThatSessionOnly()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var root = Path.Combine(Path.GetTempPath(), $"ironhive-del-{Guid.NewGuid():N}");
+        try
+        {
+            var sessions = new SessionManager(root);
+            await sessions.OpenSessionAsync("work", "/proj", "m", ct);
+            await sessions.OpenSessionAsync("work-2", "/proj", "m", ct);
+            var logs = Directory.CreateDirectory(Path.Combine(root, "logs")).FullName;
+            var own = SessionManager.ExecutionLogPath(root, "work");
+            var others = SessionManager.ExecutionLogPath(root, "work-2");
+            await File.WriteAllTextAsync(own, "{}", ct);
+            await File.WriteAllTextAsync(Path.Combine(logs, "work.older.log"), "x", ct);
+            await File.WriteAllTextAsync(others, "{}", ct);
+
+            await sessions.DeleteSessionAsync("work", ct);
+
+            Assert.Null(await sessions.LoadSessionAsync("work", ct));
+            Assert.Equal([others], Directory.GetFiles(logs));
+            Assert.NotNull(await sessions.LoadSessionAsync("work-2", ct));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    // Another process that reads the transcript right now
+    [Fact]
+    public async Task DeleteSessionAsync_WhileTheTranscriptIsHeld_DeletesNothing()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var root = Path.Combine(Path.GetTempPath(), $"ironhive-del-{Guid.NewGuid():N}");
+        try
+        {
+            var sessions = new SessionManager(root);
+            var session = await sessions.OpenSessionAsync("held", "/proj", "m", ct);
+            var log = SessionManager.ExecutionLogPath(root, "held");
+            Directory.CreateDirectory(Path.GetDirectoryName(log)!);
+            await File.WriteAllTextAsync(log, "{}", ct);
+
+            await using (new FileStream(session.TranscriptPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                await Assert.ThrowsAsync<IOException>(() => sessions.DeleteSessionAsync("held", ct));
+            }
+
+            Assert.True(File.Exists(log));
+            Assert.NotNull(await sessions.LoadSessionAsync("held", ct));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    // A server that still runs the session holds its log open, and would write the transcript again after it was deleted
+    [Fact]
+    public async Task DeleteSessionAsync_WhileAServerRunsTheSession_DeletesNothing()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var root = Path.Combine(Path.GetTempPath(), $"ironhive-del-{Guid.NewGuid():N}");
+        try
+        {
+            var sessions = new SessionManager(root);
+            await sessions.OpenSessionAsync("busy", "/proj", "m", ct);
+            var log = SessionManager.ExecutionLogPath(root, "busy");
+            await using (var running = new IronHive.Host.Server.ExecutionLogService())
+            {
+                running.Initialize(log);
+
+                await Assert.ThrowsAsync<IOException>(() => sessions.DeleteSessionAsync("busy", ct));
+
+                Assert.True(File.Exists(log));
+                Assert.NotNull(await sessions.LoadSessionAsync("busy", ct));
+            }
+
+            await sessions.DeleteSessionAsync("busy", ct);
+            Assert.False(File.Exists(log));
+            Assert.Null(await sessions.LoadSessionAsync("busy", ct));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
     public async Task DeleteSessionAsync_RemovesTranscript()
     {
         // Arrange

@@ -197,9 +197,7 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
                 new SessionStartedEvent(sessionId), cancellationToken: ct);
 
             await using var executionLog = new ExecutionLogService();
-            var logDir = Path.Combine(IronHiveHome.Resolve(), "logs");
-            Directory.CreateDirectory(logDir);
-            executionLog.Initialize(Path.Combine(logDir, $"{sessionId}.execlog.jsonl"));
+            executionLog.Initialize(SessionManager.ExecutionLogPath(IronHiveHome.Resolve(), sessionId));
 
             // Keep the plugins connected: check the ones that are, and try the ones that could not be (a server that was not
             // ready when the engine started has no connected plugin at all).

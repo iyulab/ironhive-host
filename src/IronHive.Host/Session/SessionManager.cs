@@ -293,10 +293,10 @@ public class SessionManager : ISessionManager
 
                 case ToolUseEntry toolUse:
                     var call = new FunctionCallContent(toolUse.ToolUseId, toolUse.Tool, ParseToolInput(toolUse.Input));
-                    // Calls written one after another without results between them (a batch that waited for approval)
-                    // are one assistant message: the results that follow answer them together
-                    if (messages.Count > 0 && messages[^1].Role == ChatRole.Assistant
-                        && messages[^1].Contents.Count > 0 && messages[^1].Contents.All(c => c is FunctionCallContent))
+                    // A call written right after the text before it, or after another call without results between them (a
+                    // batch that waited for approval), is part of the same assistant message: the results that follow answer
+                    // its calls together
+                    if (messages.Count > 0 && messages[^1].Role == ChatRole.Assistant)
                     {
                         messages[^1].Contents.Add(call);
                     }
@@ -384,39 +384,65 @@ public class SessionManager : ISessionManager
         await AppendEntryAsync(session.TranscriptPath, entry);
     }
 
+    /// <summary>
+    /// Where a server writes the execution log of a session: <c>logs/&lt;session id&gt;.execlog.jsonl</c> beside the sessions.
+    /// <see cref="DeleteSessionAsync"/> removes it with the session.
+    /// </summary>
+    /// <param name="baseDirectory">Base directory of the session storage.</param>
+    /// <param name="sessionId">The session's id.</param>
+    public static string ExecutionLogPath(string baseDirectory, string sessionId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(baseDirectory);
+        ValidateSessionId(sessionId);
+        return Path.Combine(baseDirectory, "logs", $"{sessionId}.execlog.jsonl");
+    }
+
+    // An id holds no '.', so "<id>.*" names the files of this session only
+    private string[] LogFiles(string sessionId)
+    {
+        var logs = Path.Combine(_baseDirectory, "logs");
+        return Directory.Exists(logs) ? Directory.GetFiles(logs, $"{sessionId}.*") : [];
+    }
+
     /// <inheritdoc />
     public Task DeleteSessionAsync(string sessionId, CancellationToken cancellationToken = default)
     {
         ValidateSessionId(sessionId);
+
         var projectsDir = Path.Combine(_baseDirectory, "projects");
-        if (!Directory.Exists(projectsDir))
+        var transcripts = Directory.Exists(projectsDir)
+            ? Directory.GetDirectories(projectsDir).Select(d => Path.Combine(d, $"{sessionId}.jsonl")).Where(File.Exists).Take(1).ToArray()
+            : [];
+
+        // A server that runs the session holds its log open and would write the transcript again: each file is opened for this
+        // call alone first, on every platform, so nothing is deleted then. The transcript goes last - a deletion that stops
+        // halfway leaves a session that can still be found and deleted again.
+        var logFiles = LogFiles(sessionId);
+        foreach (var file in logFiles.Concat(transcripts))
         {
-            return Task.CompletedTask;
+            using var alone = new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
         }
 
-        foreach (var projectDir in Directory.GetDirectories(projectsDir))
+        foreach (var file in logFiles)
         {
-            var transcriptPath = Path.Combine(projectDir, $"{sessionId}.jsonl");
-            if (File.Exists(transcriptPath))
+            File.Delete(file);
+        }
+
+        foreach (var transcript in transcripts)
+        {
+            var sessionDir = Path.Combine(Path.GetDirectoryName(transcript)!, sessionId);
+            var subagentDir = Path.Combine(sessionDir, "subagents");
+            if (Directory.Exists(subagentDir))
             {
-                File.Delete(transcriptPath);
-
-                // Also delete subagent directory if exists
-                var subagentDir = Path.Combine(projectDir, sessionId, "subagents");
-                if (Directory.Exists(subagentDir))
-                {
-                    Directory.Delete(subagentDir, true);
-                }
-
-                // Delete session directory if empty
-                var sessionDir = Path.Combine(projectDir, sessionId);
-                if (Directory.Exists(sessionDir) && !Directory.EnumerateFileSystemEntries(sessionDir).Any())
-                {
-                    Directory.Delete(sessionDir);
-                }
-
-                break;
+                Directory.Delete(subagentDir, true);
             }
+
+            if (Directory.Exists(sessionDir) && !Directory.EnumerateFileSystemEntries(sessionDir).Any())
+            {
+                Directory.Delete(sessionDir);
+            }
+
+            File.Delete(transcript);
         }
 
         return Task.CompletedTask;

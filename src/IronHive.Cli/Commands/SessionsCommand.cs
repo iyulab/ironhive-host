@@ -12,10 +12,17 @@ namespace IronHive.Cli.Commands;
 public class SessionsCommand : AsyncCommand<SessionsCommand.Settings>
 {
     private readonly ISessionManager _sessionManager;
+    private readonly Func<bool> _atTerminal;
 
     public SessionsCommand(ISessionManager sessionManager)
+        : this(sessionManager, static () => !Console.IsInputRedirected && !Console.IsOutputRedirected)
+    {
+    }
+
+    internal SessionsCommand(ISessionManager sessionManager, Func<bool> atTerminal)
     {
         _sessionManager = sessionManager;
+        _atTerminal = atTerminal;
     }
 
     public class Settings : CommandSettings
@@ -37,6 +44,10 @@ public class SessionsCommand : AsyncCommand<SessionsCommand.Settings>
         [CommandOption("-o|--output <FORMAT>")]
         [Description("Output format: text (default), json")]
         public string? OutputFormat { get; init; }
+
+        [CommandOption("-y|--yes")]
+        [Description("Delete without asking (needed without a terminal; json output never asks)")]
+        public bool Yes { get; init; }
     }
 
     public override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellationToken)
@@ -47,7 +58,7 @@ public class SessionsCommand : AsyncCommand<SessionsCommand.Settings>
         return settings.Action.ToLowerInvariant() switch
         {
             "list" => await ListSessionsAsync(projectPath, settings.Limit, outputFormat),
-            "delete" => await DeleteSessionAsync(settings.SessionId, outputFormat),
+            "delete" => await DeleteSessionAsync(settings.SessionId, outputFormat, settings.Yes),
             _ => await ListSessionsAsync(projectPath, settings.Limit, outputFormat)
         };
     }
@@ -133,7 +144,7 @@ public class SessionsCommand : AsyncCommand<SessionsCommand.Settings>
         return 0;
     }
 
-    private async Task<int> DeleteSessionAsync(string? sessionId, string outputFormat)
+    private async Task<int> DeleteSessionAsync(string? sessionId, string outputFormat, bool yes)
     {
         if (string.IsNullOrEmpty(sessionId))
         {
@@ -159,29 +170,54 @@ public class SessionsCommand : AsyncCommand<SessionsCommand.Settings>
             }
             else
             {
-                AnsiConsole.MarkupLine($"[red]Session not found: {sessionId}[/]");
+                AnsiConsole.MarkupLine($"[red]Session not found: {Markup.Escape(sessionId)}[/]");
             }
             return 1;
         }
 
-        // For JSON output, skip confirmation and delete directly
-        if (outputFormat == "json")
+        // JSON output is a program's: it is never asked
+        if (outputFormat != "json" && !yes)
+        {
+            if (!_atTerminal())
+            {
+                AnsiConsole.MarkupLine("[red]Not deleted: there is no terminal to ask at. Pass --yes to delete without asking.[/]");
+                return 1;
+            }
+
+            if (!AnsiConsole.Confirm($"Delete session [cyan]{sessionId}[/]?", defaultValue: false))
+            {
+                AnsiConsole.MarkupLine("[grey]Cancelled.[/]");
+                return 0;
+            }
+        }
+
+        try
         {
             await _sessionManager.DeleteSessionAsync(sessionId);
-            Console.WriteLine(JsonSerializer.Serialize(new { deleted = sessionId, success = true }, JsonOptions));
-            return 0;
         }
-
-        // Confirm deletion (text mode only)
-        var confirm = AnsiConsole.Confirm($"Delete session [cyan]{sessionId}[/]?", defaultValue: false);
-        if (!confirm)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            AnsiConsole.MarkupLine("[grey]Cancelled.[/]");
-            return 0;
+            var error = $"Session not deleted: {ex.Message} If a server still runs this session, stop it first.";
+            if (outputFormat == "json")
+            {
+                Console.WriteLine(JsonSerializer.Serialize(new { error, code = 1 }, JsonOptions));
+            }
+            else
+            {
+                AnsiConsole.MarkupLine($"[red]{Markup.Escape(error)}[/]");
+            }
+
+            return 1;
         }
 
-        await _sessionManager.DeleteSessionAsync(sessionId);
-        AnsiConsole.MarkupLine($"[green]Session deleted: {sessionId}[/]");
+        if (outputFormat == "json")
+        {
+            Console.WriteLine(JsonSerializer.Serialize(new { deleted = sessionId, success = true }, JsonOptions));
+        }
+        else
+        {
+            AnsiConsole.MarkupLine($"[green]Session deleted: {sessionId}[/]");
+        }
 
         return 0;
     }

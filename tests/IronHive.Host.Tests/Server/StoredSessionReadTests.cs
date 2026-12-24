@@ -53,6 +53,21 @@ public sealed class StoredSessionReadTests : IDisposable
     }
 
     [Fact]
+    public async Task ReadSession_SaysWhenEachEntryWasRecorded()
+    {
+        var before = DateTimeOffset.UtcNow;
+        var session = await StoredConversation();
+        var after = DateTimeOffset.UtcNow;
+
+        var page = (SessionPageEvent)await _reader.ReadAsync(new ReadSessionRequest(session.Id), Ct);
+
+        page.Entries.Should().NotBeEmpty()
+            .And.OnlyContain(e => e.RecordedAt >= before && e.RecordedAt <= after);
+        page.Entries.Select(e => e.RecordedAt).Should().BeInAscendingOrder();
+        JsonSerializer.Serialize<ServerEvent>(page, JsonOpts).Should().Contain("\"recorded_at\":\"");
+    }
+
+    [Fact]
     public async Task ReadSession_ReturnsTheConversationInOrder_InTheProtocolsOwnShape()
     {
         var session = await StoredConversation();

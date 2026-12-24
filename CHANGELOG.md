@@ -5,7 +5,23 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to 0.x pre-1.0 versioning (breaking changes are expected).
 
-## Unreleased
+## 0.103.0 — 2026-12-24
+
+### Added
+- **`ironhive sessions delete <id> --yes` deletes without asking**, so a program can run it with no terminal.
+- **Each entry of a `session_page` says when it was recorded** (`recorded_at`, `SessionEntryItem.RecordedAt`).
+- `SessionManager.ExecutionLogPath(baseDirectory, sessionId)`: where a server writes a session's execution log.
+
+### Changed
+- **Breaking: a stored turn keeps each text where the model wrote it among its calls.** `read_session` returns text, call, text, call, text; it returned the
+  calls and then all the text as one entry with nothing between the pieces. (A turn run without streaming still has its text after its calls.) A conversation that is continued is restored in that order too, and `MessageCount`
+  counts each text. Migration: expect more than one `assistant` entry in a turn. Turns stored before this version read as they did.
+- **Breaking: deleting a session also removes its execution log** (`logs/<id>.*`), and fails with nothing deleted (`IOException`, exit code 1) while a server
+  still runs the session. Migration: stop the server first; remove your own clean-up of those files.
+- **`sessions delete` without a terminal and without `--yes` exits with 1 and says what to pass.** It failed on the question.
+
+### Fixed
+- **A turn that called tools and wrote no text is no longer stored with an empty message** when it ran without streaming.
 
 ### Dependencies
 - Re-pinned sibling package(s) `IronHive.Abstractions` 0.87.0 -> 0.88.0, `IronHive.Core` 0.87.0 -> 0.88.0, `IronHive.Extensions.AI` 0.87.0 -> 0.88.0, `IronHive.Providers.Anthropic` 0.87.0 -> 0.88.0, `IronHive.Providers.Declarations` 0.87.0 -> 0.88.0, `IronHive.Providers.GoogleAI` 0.87.0 -> 0.88.0, `IronHive.Providers.OpenAI` 0.87.0 -> 0.88.0, `IronHive.Providers.OpenAI.Compatible` 0.87.0 -> 0.88.0.

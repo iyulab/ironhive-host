@@ -10,7 +10,8 @@ namespace IronHive.Host.Session;
 /// <summary>
 /// Writes each turn of an agent loop to a session transcript as it happens, so a restarted process that opens the same
 /// session (<see cref="ISessionManager.OpenSessionAsync"/>) continues the conversation. The user message is written when
-/// the turn starts and each tool call when its result arrives; the assistant's text when the turn ends. A turn that
+/// the turn starts, each tool call when its result arrives, and the assistant's text where it was written: what came before
+/// a call as an entry of its own before that call, the rest when the turn ends. A turn that
 /// ends by an error or cancellation keeps what it wrote and is marked as interrupted, so the model that resumes it
 /// knows the turn did not finish.
 /// </summary>
@@ -91,7 +92,8 @@ public sealed class SessionTurnRecorder : ITurnRecorder, IApprovalWaitLog, IAwai
     }
 
     /// <summary>
-    /// Writes a turn that already completed (the non-streaming path).
+    /// Writes a turn that already completed (the non-streaming path): its calls, then its text - a completed response does not
+    /// say where among the calls a text was written.
     /// </summary>
     public async Task RecordAsync(string userPrompt, AgentResponse response, CancellationToken cancellationToken = default)
     {
@@ -104,7 +106,10 @@ public sealed class SessionTurnRecorder : ITurnRecorder, IApprovalWaitLog, IAwai
             await WriteToolCallAsync(call, cancellationToken);
         }
 
-        await _sessions.SaveAssistantMessageAsync(Session, response.Content, cancellationToken);
+        if (!string.IsNullOrWhiteSpace(response.Content))
+        {
+            await _sessions.SaveAssistantMessageAsync(Session, response.Content, cancellationToken);
+        }
     }
 
     // The message that tells the model what became of a released call, written before the turn that carries it to the model:
@@ -161,25 +166,19 @@ public sealed class SessionTurnRecorder : ITurnRecorder, IApprovalWaitLog, IAwai
     async Task IApprovalWaitLog.WaitingAsync(ApprovalRequest request, HitlRequestEvent sent, CancellationToken cancellationToken)
     {
         var toolUseId = string.IsNullOrEmpty(request.CallId) ? sent.Id : request.CallId;
-        string? textSoFar = null;
         lock (_state)
         {
-            if (_turnText.Length > 0)
+            // The result of a delegated agent's call stays inside the delegation: this recorder never sees it
+            if (request.DelegatedBy is null)
             {
-                textSoFar = _turnText.ToString();
-                _turnText.Clear();
+                _announced.Add(toolUseId);
             }
 
-            _announced.Add(toolUseId);
             _openWaits.Add(sent.Id);
         }
 
         // The text before the call belongs before it in the transcript; written now, since the turn may not end here
-        if (textSoFar is not null)
-        {
-            await _sessions.SaveAssistantMessageAsync(Session, textSoFar, cancellationToken);
-        }
-
+        await FlushTurnTextAsync(cancellationToken);
         await _sessions.SaveToolUseAsync(
             Session, request.ToolName, (object?)request.Arguments ?? new Dictionary<string, object?>(), toolUseId, cancellationToken);
         await _sessions.SaveApprovalWaitAsync(Session, new ApprovalWaitEntry
@@ -245,6 +244,8 @@ public sealed class SessionTurnRecorder : ITurnRecorder, IApprovalWaitLog, IAwai
         lock (_state)
         {
             _turnText.Clear();
+            // A call an earlier turn was cancelled on gets no result any more
+            _announced.Clear();
         }
 
         // A call is reported as its result arrives and again in the turn's final record, as a different object: the call id
@@ -268,6 +269,19 @@ public sealed class SessionTurnRecorder : ITurnRecorder, IApprovalWaitLog, IAwai
 
                 if (chunk.ToolResult is { } arrived && FirstTime(arrived))
                 {
+                    // What the model wrote before the call stands before it, so a reader can show the turn as it happened.
+                    // Not while a call already written waits for its result: nothing may come between the two.
+                    bool betweenCalls;
+                    lock (_state)
+                    {
+                        betweenCalls = _announced.Count == 0;
+                    }
+
+                    if (betweenCalls)
+                    {
+                        await FlushTurnTextAsync(cancellationToken);
+                    }
+
                     await WriteToolCallAsync(arrived, cancellationToken);
                 }
 
@@ -313,31 +327,29 @@ public sealed class SessionTurnRecorder : ITurnRecorder, IApprovalWaitLog, IAwai
                     _turnText.Append(_turnText.Length > 0 ? "\n\n" : string.Empty).Append(InterruptedMarker);
                 }
 
-                text = _turnText.Length > 0 && !suspended ? _turnText.ToString() : null;
+                text = suspended ? null : _turnText.ToString();
                 _turnText.Clear();
             }
 
-            if (text is not null)
+            if (!string.IsNullOrWhiteSpace(text))
             {
                 await _sessions.SaveAssistantMessageAsync(Session, text, CancellationToken.None);
             }
         }
     }
 
-    // Writes the text the turn has produced so far as an assistant message of its own
+    // Writes the text the turn has produced so far as an assistant message of its own. Text that is only white space (some
+    // models write line breaks between calls) is dropped: a provider refuses a message that holds nothing else
     private async Task FlushTurnTextAsync(CancellationToken cancellationToken)
     {
-        string? text = null;
+        string text;
         lock (_state)
         {
-            if (_turnText.Length > 0)
-            {
-                text = _turnText.ToString();
-                _turnText.Clear();
-            }
+            text = _turnText.ToString();
+            _turnText.Clear();
         }
 
-        if (text is not null)
+        if (!string.IsNullOrWhiteSpace(text))
         {
             await _sessions.SaveAssistantMessageAsync(Session, text, cancellationToken);
         }

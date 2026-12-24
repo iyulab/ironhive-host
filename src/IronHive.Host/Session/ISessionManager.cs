@@ -154,10 +154,11 @@ public interface ISessionManager
     Task EndSessionAsync(Session session, string reason, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Deletes a session and its transcript.
+    /// Deletes everything stored about a session: its transcript, its delegated agents' files and its execution log.
     /// </summary>
     /// <param name="sessionId">The session ID to delete</param>
     /// <param name="cancellationToken">Cancellation token.</param>
+    /// <exception cref="IOException">A server still runs the session or another process has its files open; the session is still there.</exception>
     Task DeleteSessionAsync(string sessionId, CancellationToken cancellationToken = default);
 }
 

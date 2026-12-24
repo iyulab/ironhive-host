@@ -795,10 +795,19 @@ public record SessionPageEvent(string? Id, string SessionId, IReadOnlyList<Sessi
 /// <c>call_outcome</c> follows once the person answers or the wait expires.</para>
 /// <para>A <c>call_outcome</c> is the engine's note to the model about a call its turn went on without - nobody typed it -
 /// and <c>Outcome</c> is one of <see cref="CallOutcomeCodes"/>.</para>
+/// <para>A turn can hold several <c>assistant</c> entries: each text stands where the model wrote it among its calls. A turn
+/// stored by an older server has one, after the calls.</para>
 /// </summary>
 public record SessionEntryItem(
     string Kind, string? Text = null, string? Tool = null, JsonElement? Input = null, string? CallId = null, bool? IsError = null,
-    string? Refusal = null, string? Outcome = null);
+    string? Refusal = null, string? Outcome = null)
+{
+    /// <summary>
+    /// When the server recorded the entry; null from a server that does not say. A call is recorded when its result arrives (or
+    /// when its approval is asked for), and a text when the call after it is recorded or the turn ends.
+    /// </summary>
+    public DateTimeOffset? RecordedAt { get; init; }
+}
 
 /// <summary>The values of <see cref="SessionEntryItem.Outcome"/>.</summary>
 public static class CallOutcomeCodes
