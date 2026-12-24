@@ -19,6 +19,7 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
 
 ### Dependencies
 - Re-pinned sibling package(s) `IronHive.Abstractions` 0.88.0 -> 0.89.0, `IronHive.Core` 0.88.0 -> 0.89.0, `IronHive.Extensions.AI` 0.88.0 -> 0.89.0, `IronHive.Providers.Anthropic` 0.88.0 -> 0.89.0, `IronHive.Providers.Declarations` 0.88.0 -> 0.89.0, `IronHive.Providers.GoogleAI` 0.88.0 -> 0.89.0, `IronHive.Providers.OpenAI` 0.88.0 -> 0.89.0, `IronHive.Providers.OpenAI.Compatible` 0.88.0 -> 0.89.0.
+- Re-pinned sibling package(s) `Cronex.Net` 0.8.1 -> 0.9.0, `Cronex.Net.Hosting` 0.8.1 -> 0.9.0, `IronHive.Abstractions` 0.89.0 -> 0.89.1, `IronHive.Agent` 0.102.0 -> 0.103.0, `IronHive.Agent.Ironbees` 0.102.0 -> 0.103.0, `IronHive.Core` 0.89.0 -> 0.89.1, `IronHive.DeepResearch` 0.102.0 -> 0.103.0, `IronHive.Extensions.AI` 0.89.0 -> 0.89.1, `IronHive.Providers.Anthropic` 0.89.0 -> 0.89.1, `IronHive.Providers.Declarations` 0.89.0 -> 0.89.1, `IronHive.Providers.GoogleAI` 0.89.0 -> 0.89.1, `IronHive.Providers.OpenAI` 0.89.0 -> 0.89.1, `IronHive.Providers.OpenAI.Compatible` 0.89.0 -> 0.89.1, `TokenMeter` 0.21.0 -> 0.22.0.
 
 ## 0.103.0 — 2026-12-24
 
