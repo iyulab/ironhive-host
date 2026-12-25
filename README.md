@@ -523,7 +523,8 @@ server and whether it is signed in; `ironhive mcp logout <server>` removes its t
 session until it ends). The command reads the plugins the run would read
 (`--plugins-file` / `IRONHIVE_PLUGINS_FILE`, `--no-workspace-config`). An entry needs nothing more than its `url`; an optional `oauth`
 block sets `clientId` (without one the client registers itself), `callbackPort` (without one, a port derived from the URL, the same every
-time) and `scopes`. An entry with its own `headers` or `headerSources` is not signed in to unless it has the block, and an `Authorization`
+time) and `scopes`. A secret the
+server gives the client at registration is kept in the token file, as plain text like the tokens. An entry with its own `headers` or `headerSources` is not signed in to unless it has the block, and an `Authorization`
 header beside the block is refused.
 
 **Giving the engine its own permission rules.** `run --permissions-file <absolute path>` (also `ironhive -p`) (or `IRONHIVE_PERMISSIONS_FILE=<absolute path>`
