@@ -28,6 +28,7 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
 
 - **SIGTERM and SIGHUP end a run with its last record.** `timeout`, `docker stop` and a closed terminal ended a run with `--json` or `--output json` (`jsonl`)
   in the middle, with no `error` record. The run is cancelled first and has five seconds to end. Exit codes stay 143 and 129.
+- **A mistake in a `permissions` section that is not used does not stop the run.** With `--permissions-file` the folder's and the user's own rules are not read.
 - **Ctrl+C during `mcp login` says that the sign-in was cancelled** and exits with 130; it was reported as a failure.
 
 ### Dependencies

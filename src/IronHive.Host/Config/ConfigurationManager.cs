@@ -514,7 +514,8 @@ public class ConfigurationManager
     private void OverlayFile(YamlMappingNode merged, string path)
     {
         var yaml = ReadText(path);
-        var root = Parse(yaml, path);
+        // Rules that the host's own file replaces are not read, so a mistake in them does not stop the run.
+        var root = Parse(yaml, path, readRules: _permissionsFile is null);
 
         // Said only of a file that is used: for one that is refused, "ignored" would not be true.
         foreach (var key in FindUnknownKeys(yaml))
@@ -544,7 +545,7 @@ public class ConfigurationManager
 
     // The text of a config file as a tree the loader can use - YAML, every value fitting its setting, the permissions
     // section in the spelling config.yaml is read with. Null when there is nothing in it.
-    private static YamlMappingNode? Parse(string yaml, string path)
+    private static YamlMappingNode? Parse(string yaml, string path, bool readRules = true)
     {
         try
         {
@@ -568,11 +569,16 @@ public class ConfigurationManager
 
             var remaining = MostNodes;
             var root = (YamlMappingNode)Plain(document, depth: 0, ref remaining, path);
+            var rulesLeftOut = !readRules && root.Children.Remove(new YamlScalarNode("permissions"));
             RefuseMisplacedRules(root, yaml, path);
             ReadPermissionsSection(root, path);
 
             // Once as written, so an error names its line; once as the loader reads it, for the names rewritten above.
-            _ = YamlConfigSerializer.Deserialize<IronHiveConfig>(yaml);
+            if (!rulesLeftOut)
+            {
+                _ = YamlConfigSerializer.Deserialize<IronHiveConfig>(yaml);
+            }
+
             _ = Read(root);
             return root;
         }

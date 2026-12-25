@@ -88,6 +88,21 @@ public sealed class HostSuppliedPermissionsAndHomeTests : IDisposable
         (config.Permissions.RestrictedBy?.Read.Single().Pattern).Should().Be(restriction);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ARulesSectionThatCannotBeRead_StopsTheRun_OnlyWhenItIsUsed(bool projects)
+    {
+        const string wrong = "permissions:\n  default_action: no-such-action\n";
+        File.WriteAllText(projects ? Path.Combine(_folder, ".ironhive", "config.yaml") : _global, wrong);
+
+        var withFile = () => new ConfigurationManager(_folder, _global, permissionsFile: WriteHostRules()).Load(forceReload: true);
+        var without = () => new ConfigurationManager(_folder, _global).Load(forceReload: true);
+
+        withFile.Should().NotThrow().Which.Permissions.Read.Should().ContainSingle().Which.Pattern.Should().Be("host-rule");
+        without.Should().Throw<Exception>();
+    }
+
     [Fact]
     public void APermissionsFile_NamedByAJsonDocument_IsReadToo()
     {
