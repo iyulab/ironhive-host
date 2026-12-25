@@ -45,6 +45,7 @@ public sealed class McpCommand : AsyncCommand<McpCommand.Settings>
     public override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(settings);
+        using var interrupt = new ConsoleInterrupt(cancellationToken);
 
         try
         {
@@ -53,11 +54,16 @@ public sealed class McpCommand : AsyncCommand<McpCommand.Settings>
             return settings.Action.ToLowerInvariant() switch
             {
                 "login" => await McpSignInActions.LoginAsync(
-                    plugins, settings.Server, tokens, new BrowserSignInPrompt(Console.Error, !settings.NoBrowser), Console.Out, Console.Error, cancellationToken),
+                    plugins, settings.Server, tokens, new BrowserSignInPrompt(Console.Error, !settings.NoBrowser), Console.Out, Console.Error, interrupt.Token),
                 "logout" => McpSignInActions.Logout(plugins, settings.Server, tokens, Console.Out, Console.Error),
                 "list" => McpSignInActions.List(plugins, tokens, Console.Out),
                 _ => McpSignInActions.Unknown(settings.Action, Console.Error),
             };
+        }
+        catch (OperationCanceledException) when (interrupt.Token.IsCancellationRequested)
+        {
+            await Console.Error.WriteLineAsync("Cancelled: no sign-in was completed.");
+            return RunOutcome.Cancelled;
         }
         catch (Exception ex) when (ex is InvalidOperationException or FileNotFoundException)
         {

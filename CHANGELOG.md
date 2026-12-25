@@ -26,6 +26,9 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
 - **`--provider <name> -m <model>` works with a provider that has no model in the configuration.** It failed with «its model is not set» although the command
   named one. In one-shot, interactive and `--server` runs. A configured model is still replaced by `-m` for that run only.
 
+- **SIGTERM and SIGHUP end a run with its last record.** `timeout`, `docker stop` and a closed terminal ended a run with `--json` or `--output json` (`jsonl`)
+  in the middle, with no `error` record. The run is cancelled first and has five seconds to end. Exit codes stay 143 and 129.
+- **Ctrl+C during `mcp login` says that the sign-in was cancelled** and exits with 130; it was reported as a failure.
 
 ### Dependencies
 - Re-pinned sibling package(s) `IronHive.Abstractions` 0.88.0 -> 0.89.0, `IronHive.Core` 0.88.0 -> 0.89.0, `IronHive.Extensions.AI` 0.88.0 -> 0.89.0, `IronHive.Providers.Anthropic` 0.88.0 -> 0.89.0, `IronHive.Providers.Declarations` 0.88.0 -> 0.89.0, `IronHive.Providers.GoogleAI` 0.88.0 -> 0.89.0, `IronHive.Providers.OpenAI` 0.88.0 -> 0.89.0, `IronHive.Providers.OpenAI.Compatible` 0.88.0 -> 0.89.0.

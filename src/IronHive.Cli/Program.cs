@@ -56,7 +56,8 @@ try
     app.Configure(config => CliApp.Configure(config, version, args));
 
     // A prompt that starts with a dash (a bullet list) is a value, not an option - see PromptArguments.
-    return await app.RunAsync(PromptArguments.Normalize(args));
+    var exitCode = await app.RunAsync(PromptArguments.Normalize(args));
+    return TerminationSignals.ExitCode ?? exitCode;
 }
 catch (Exception ex)
 {
