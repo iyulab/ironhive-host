@@ -68,7 +68,97 @@ public sealed class ApprovalArgumentsTests : IDisposable
     {
         Shown("WriteFile", false, ("path", "new.txt"), ("content", "x")).Lines.Should().EndWith(["[new file]", "+ x"]);
         Shown("WriteFile", false, ("path", "new.txt"), ("content", "x"), ("append", true)).Lines
-            .Should().EndWith(["[added at the end of the file]", "+ x"]);
+            .Should().EndWith(["[new file]", "+ x"]);
+    }
+
+    [Fact]
+    public void Changes_in_several_places_of_a_large_file_are_all_shown()
+    {
+        var before = Enumerable.Range(1, 3_000).Select(i => $"line {i} of the file").ToArray();
+        File.WriteAllLines(Path.Combine(_dir, "big.txt"), before);
+        var after = before.ToArray();
+        (after[0], after[1_500], after[^1]) = ("first", "middle", "last");
+
+        var (lines, cut) = Shown("WriteFile", false, ("path", "big.txt"), ("content", string.Join('\n', after) + "\n"));
+
+        cut.Should().BeFalse();
+        lines.Where(line => line[0] is '-' or '+').Should().Equal(
+            "- line 1 of the file", "+ first", "- line 1501 of the file", "+ middle", "- line 3000 of the file", "+ last");
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void The_lines_shown_turn_the_old_file_into_the_new_one(int seed)
+    {
+        var random = new Random(seed);
+        for (var round = 0; round < 60; round++)
+        {
+            string[] Some() => [.. Enumerable.Range(0, random.Next(1, 14)).Select(_ => ((char)('a' + random.Next(4))).ToString())];
+            string[] before = [.. Some(), "z"], after = [.. Some(), "z"];
+            if (before.SequenceEqual(after))
+            {
+                continue;
+            }
+
+            File.WriteAllText(Path.Combine(_dir, "r.txt"), string.Join('\n', before));
+            var lines = Shown("WriteFile", true, ("path", "r.txt"), ("content", string.Join('\n', after))).Lines;
+            var change = lines.SkipWhile(line => !line.StartsWith("[change", StringComparison.Ordinal)).Skip(1).ToList();
+
+            // Stretches of unchanged lines are only counted, so both sides are compared with those lines left out.
+            Side(change, '-', before).Should().BeTrue($"{string.Join('|', before)} -> {string.Join('|', after)}: {string.Join('|', change)}");
+            Side(change, '+', after).Should().BeTrue($"{string.Join('|', before)} -> {string.Join('|', after)}: {string.Join('|', change)}");
+        }
+
+        static bool Side(List<string> change, char mark, string[] text)
+        {
+            var at = 0;
+            foreach (var line in change)
+            {
+                if (line.Contains("unchanged lines", StringComparison.Ordinal))
+                {
+                    at += int.Parse(new string([.. line.Where(char.IsAsciiDigit)]), System.Globalization.CultureInfo.InvariantCulture);
+                }
+                else if (line[0] == mark || line[0] == ' ')
+                {
+                    if (at >= text.Length || text[at++] != line[2..])
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return at == text.Length;
+        }
+    }
+
+    [Fact]
+    public void An_edit_of_part_of_a_line_shows_the_line_and_every_place_it_changes()
+    {
+        File.WriteAllText(Path.Combine(_dir, "a.md"), "# One\r\ntext\r\n# Two\r\n");
+
+        Shown("EditFile", false, ("path", "a.md"), ("oldText", "# "), ("newText", ""), ("replaceAll", true)).Lines
+            .Should().Equal("[path]", "  a.md", "[replaceAll]", "  True", "[change in 2 places]", "- # One", "+ One", "  text", "- # Two", "+ Two", "  ");
+        Shown("EditFile", false, ("path", "a.md"), ("oldText", "# T"), ("newText", "T")).Lines
+            .Should().EndWith(["[change]", "  # One", "  text", "- # Two", "+ Two", "  "]);
+    }
+
+    [Fact]
+    public void An_edit_that_does_not_match_the_file_is_shown_as_it_was_asked()
+    {
+        File.WriteAllText(Path.Combine(_dir, "a.md"), "x x");
+
+        Shown("EditFile", false, ("path", "a.md"), ("oldText", "x"), ("newText", "y")).Lines.Should().EndWith(["[change]", "- x", "+ y"]);
+    }
+
+    [Fact]
+    public void An_append_after_a_last_line_without_a_break_shows_that_line_change()
+    {
+        File.WriteAllText(Path.Combine(_dir, "log.txt"), "one\ntwo");
+
+        Shown("WriteFile", false, ("path", "log.txt"), ("content", " and more\nthree"), ("append", true)).Lines
+            .Should().EndWith(["[added at the end of the file]", "  one", "- two", "+ two and more", "+ three"]);
     }
 
     [Fact]

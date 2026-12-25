@@ -30,6 +30,9 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
   in the middle, with no `error` record. The run is cancelled first and has five seconds to end. Exit codes stay 143 and 129.
 - **A mistake in a `permissions` section that is not used does not stop the run.** With `--permissions-file` the folder's and the user's own rules are not read.
 - **Ctrl+C during `mcp login` says that the sign-in was cancelled** and exits with 130; it was reported as a failure.
+- **The approval prompt shows an `EditFile` as the lines of the file that change**, in every place it changes them, and a change to a file in several places as
+  those places. A small edit showed two fragments, and two changes far apart showed everything between them as replaced. An append to a file whose last line has
+  no line break shows that this line changes.
 
 ### Dependencies
 - Re-pinned sibling package(s) `IronHive.Abstractions` 0.88.0 -> 0.89.0, `IronHive.Core` 0.88.0 -> 0.89.0, `IronHive.Extensions.AI` 0.88.0 -> 0.89.0, `IronHive.Providers.Anthropic` 0.88.0 -> 0.89.0, `IronHive.Providers.Declarations` 0.88.0 -> 0.89.0, `IronHive.Providers.GoogleAI` 0.88.0 -> 0.89.0, `IronHive.Providers.OpenAI` 0.88.0 -> 0.89.0, `IronHive.Providers.OpenAI.Compatible` 0.88.0 -> 0.89.0.

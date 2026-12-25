@@ -15,6 +15,7 @@ internal static class ApprovalArguments
     private const int TailChars = 1500;
     private const int ContextLines = 2;
     private const long MaxReadBytes = 1024 * 1024;
+    private const int MaxChangedLines = 2000;
 
     internal enum LineKind { Plain, Removed, Added, Note }
 
@@ -41,7 +42,8 @@ internal static class ApprovalArguments
         {
             shown.UnionWith(["oldText", "newText"]);
             AddRest();
-            Add("change", Diff(oldText, newText));
+            var (title, lines) = Edited(arguments, oldText, newText, workingDirectory);
+            Add(title, lines);
         }
         else if (toolName is "WriteFile" or "write_file" && Text(arguments, "content") is { } content)
         {
@@ -84,16 +86,12 @@ internal static class ApprovalArguments
     private static (string Title, IReadOnlyList<Line> Lines) Written(
         IDictionary<string, object?> arguments, string content, string workingDirectory)
     {
-        if (arguments.TryGetValue("append", out var append) && string.Equals(append?.ToString(), "true", StringComparison.OrdinalIgnoreCase))
-        {
-            return ("added at the end of the file", [.. Split(content).Select(line => new Line(LineKind.Added, line))]);
-        }
-
         if (Text(arguments, "path") is not { Length: > 0 } path)
         {
             return ("content", [.. Split(content).Select(line => new Line(LineKind.Plain, line))]);
         }
 
+        var append = IsTrue(arguments, "append");
         try
         {
             var asked = Path.GetFullPath(Path.Combine(workingDirectory, path));
@@ -112,7 +110,19 @@ internal static class ApprovalArguments
             // A pipe or a device also "exists"; only a file with content is opened.
             if (file.Length is > 0 and <= MaxReadBytes)
             {
+                if (append)
+                {
+                    // Text after a last line without a line break joins that line, so the line itself changes.
+                    var there = File.ReadAllText(file.FullName);
+                    return ($"added at the end of the file{where}", Diff(there, there + content));
+                }
+
                 return ($"change to the existing file{where}", Diff(File.ReadAllText(file.FullName), content));
+            }
+
+            if (append)
+            {
+                return ($"added at the end of the file{where}", Added(content));
             }
 
             return ($"replaces the existing file{where} ({file.Length.ToString(CultureInfo.InvariantCulture)} bytes, not compared)", Added(content));
@@ -122,6 +132,43 @@ internal static class ApprovalArguments
             return ("content (the file there now could not be read)", [.. Split(content).Select(line => new Line(LineKind.Plain, line))]);
         }
     }
+
+    // The lines of the file as the edit leaves them, or the two texts when the file cannot say (it is not there, it is large,
+    // or the edit does not match it and will fail).
+    private static (string Title, IReadOnlyList<Line> Lines) Edited(
+        IDictionary<string, object?> arguments, string oldText, string newText, string workingDirectory)
+    {
+        var apart = ("change", (IReadOnlyList<Line>)Diff(oldText, newText));
+        if (Text(arguments, "path") is not { Length: > 0 } path || oldText.Length == 0)
+        {
+            return apart;
+        }
+
+        try
+        {
+            if (WrittenTo(Path.GetFullPath(Path.Combine(workingDirectory, path)), workingDirectory) is not { Exists: true, Length: > 0 and <= MaxReadBytes } file)
+            {
+                return apart;
+            }
+
+            var before = File.ReadAllText(file.FullName).ReplaceLineEndings("\n");
+            var pieces = before.Split(oldText.ReplaceLineEndings("\n"));
+            if (pieces.Length < 2 || (pieces.Length > 2 && !IsTrue(arguments, "replaceAll")))
+            {
+                return apart;
+            }
+
+            return (pieces.Length == 2 ? "change" : $"change in {(pieces.Length - 1).ToString(CultureInfo.InvariantCulture)} places",
+                Diff(before, string.Join(newText.ReplaceLineEndings("\n"), pieces)));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return apart;
+        }
+    }
+
+    private static bool IsTrue(IDictionary<string, object?> arguments, string key) =>
+        string.Equals(Text(arguments, key), "true", StringComparison.OrdinalIgnoreCase);
 
     private static List<Line> Added(string content) => [.. Split(content).Select(line => new Line(LineKind.Added, line))];
 
@@ -150,12 +197,53 @@ internal static class ApprovalArguments
         throw new IOException("Too many links.");
     }
 
-    // One changed stretch between the lines both texts start and end with: every line that goes and every line that comes
-    // is in it, which is what is being approved. It may repeat a line that stays; it never leaves out one that changes.
+    // Every line that goes and every line that comes, which is what is being approved, in the order of the file; the lines that
+    // stay are counted, apart from two on each side of a change.
     private static List<Line> Diff(string before, string after)
     {
         var old = Split(before);
         var now = Split(after);
+        var steps = Steps(old, now);
+        if (steps.TrueForAll(step => step.Kind == LineKind.Plain))
+        {
+            return [new Line(LineKind.Note, before == after ? "(no change)" : "(only line endings change)")];
+        }
+
+        var near = new bool[steps.Count];
+        for (var i = 0; i < steps.Count; i++)
+        {
+            if (steps[i].Kind != LineKind.Plain)
+            {
+                near.AsSpan(Math.Max(0, i - ContextLines), Math.Min(steps.Count, i + ContextLines + 1) - Math.Max(0, i - ContextLines)).Fill(true);
+            }
+        }
+
+        var lines = new List<Line>();
+        for (var i = 0; i < steps.Count; i++)
+        {
+            if (near[i])
+            {
+                lines.Add(steps[i]);
+                continue;
+            }
+
+            var first = i;
+            while (i + 1 < steps.Count && !near[i + 1])
+            {
+                i++;
+            }
+
+            lines.Add(new Line(LineKind.Note, $"({(i - first + 1).ToString(CultureInfo.InvariantCulture)} unchanged lines)"));
+        }
+
+        return lines;
+    }
+
+    // The fewest removed and added lines that turn the one text into the other (Myers' algorithm: the work grows with the lines
+    // that change, not with the file). Past the limit, all of the old lines and all of the new ones between the lines both texts
+    // start and end with: that may repeat a line that stays, it never leaves out one that changes.
+    private static List<Line> Steps(string[] old, string[] now)
+    {
         var start = 0;
         while (start < old.Length && start < now.Length && old[start] == now[start])
         {
@@ -168,29 +256,73 @@ internal static class ApprovalArguments
             end++;
         }
 
-        if (start == old.Length && start == now.Length)
+        var gone = old[start..^end];
+        var come = now[start..^end];
+        return
+        [
+            .. old[..start].Select(line => new Line(LineKind.Plain, line)),
+            .. Fewest(gone, come) ?? [.. gone.Select(line => new Line(LineKind.Removed, line)), .. come.Select(line => new Line(LineKind.Added, line))],
+            .. old[^end..].Select(line => new Line(LineKind.Plain, line)),
+        ];
+    }
+
+    private static List<Line>? Fewest(string[] gone, string[] come)
+    {
+        // reached[k + offset]: how many old lines are behind on diagonal k (old lines - new lines) after the changes so far.
+        // rounds[d]: the diagonals -d-1 .. d+1 of it, as they were before change number d.
+        var limit = Math.Min(gone.Length + come.Length, MaxChangedLines);
+        var offset = limit + 1;
+        var reached = new int[(2 * limit) + 3];
+        var rounds = new List<int[]>();
+        for (var d = 0; d <= limit; d++)
         {
-            return [new Line(LineKind.Note, before == after ? "(no change)" : "(only line endings change)")];
+            rounds.Add(reached[(offset - d - 1)..(offset + d + 2)]);
+            for (var k = -d; k <= d; k += 2)
+            {
+                var o = k == -d || (k != d && reached[offset + k - 1] < reached[offset + k + 1])
+                    ? reached[offset + k + 1]
+                    : reached[offset + k - 1] + 1;
+                while (o < gone.Length && o - k < come.Length && gone[o] == come[o - k])
+                {
+                    o++;
+                }
+
+                reached[offset + k] = o;
+                if (o >= gone.Length && o - k >= come.Length)
+                {
+                    return Back(gone, come, rounds);
+                }
+            }
         }
 
-        var lines = new List<Line>();
-        var firstShown = Math.Max(0, start - ContextLines);
-        if (firstShown > 0)
+        return null;
+    }
+
+    private static List<Line> Back(string[] gone, string[] come, List<int[]> rounds)
+    {
+        var steps = new List<Line>();
+        int o = gone.Length, n = come.Length;
+        for (var d = rounds.Count - 1; d >= 0; d--)
         {
-            lines.Add(new Line(LineKind.Note, $"({firstShown} unchanged lines)"));
+            var before = rounds[d];
+            var k = o - n;
+            var added = k == -d || (k != d && before[k + d] < before[k + d + 2]);
+            var from = d == 0 ? 0 : added ? before[k + d + 2] : before[k + d];
+            var stays = d == 0 ? 0 : added ? from : from + 1;
+            while (o > stays)
+            {
+                steps.Add(new Line(LineKind.Plain, gone[--o]));
+                n--;
+            }
+
+            if (d > 0)
+            {
+                steps.Add(added ? new Line(LineKind.Added, come[--n]) : new Line(LineKind.Removed, gone[--o]));
+            }
         }
 
-        lines.AddRange(old[firstShown..start].Select(line => new Line(LineKind.Plain, line)));
-        lines.AddRange(old[start..^end].Select(line => new Line(LineKind.Removed, line)));
-        lines.AddRange(now[start..^end].Select(line => new Line(LineKind.Added, line)));
-        var trailing = Math.Min(end, ContextLines);
-        lines.AddRange(old[^end..][..trailing].Select(line => new Line(LineKind.Plain, line)));
-        if (end > trailing)
-        {
-            lines.Add(new Line(LineKind.Note, $"({end - trailing} unchanged lines)"));
-        }
-
-        return lines;
+        steps.Reverse();
+        return steps;
     }
 
     private static List<Line>? Shorten(List<Line> lines)
