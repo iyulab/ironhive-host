@@ -8,19 +8,26 @@ namespace IronHive.Cli.Infrastructure;
 internal static class PromptArguments
 {
     /// <summary>
-    /// Rewrites <c>-p &lt;text&gt;</c> / <c>--prompt &lt;text&gt;</c> to <c>--prompt=&lt;text&gt;</c> (and <c>--instructions</c> likewise) when the text starts with a dash
-    /// and contains whitespace — so it is prose, not an option name — which the parser reads whole as the option's value.
-    /// Everything else is passed through untouched (a value without a leading dash, an option after a forgotten value,
-    /// an <c>--prompt=...</c> already in that form).
+    /// Rewrites, for the commands that take a prompt, <c>-p &lt;text&gt;</c> / <c>--prompt &lt;text&gt;</c> to <c>--prompt=&lt;text&gt;</c>
+    /// (<c>--instructions</c> likewise) when the text starts with a dash, and the argument after <c>run --</c> to the same form: the
+    /// parser reads that whole as the option's value. Whatever stands where the prompt belongs is the prompt, so text from
+    /// elsewhere never becomes an option. Everything else is passed through untouched.
     /// </summary>
     public static string[] Normalize(string[] args)
     {
         ArgumentNullException.ThrowIfNull(args);
 
+        // `models -p` names a provider; only the default command and `run` have a prompt.
+        var isRun = args is ["run", ..];
+        if (!isRun && args is [not ['-', ..], ..])
+        {
+            return args;
+        }
+
         var result = new List<string>(args.Length);
         for (var i = 0; i < args.Length; i++)
         {
-            if (args[i] is "-p" or "--prompt" or "--instructions" && i + 1 < args.Length && IsProse(args[i + 1]))
+            if (args[i] is "-p" or "--prompt" or "--instructions" && i + 1 < args.Length && args[i + 1] is ['-', ..])
             {
                 result.Add((args[i] == "--instructions" ? "--instructions=" : "--prompt=") + args[i + 1]);
                 i++;
@@ -35,13 +42,20 @@ internal static class PromptArguments
                 continue;
             }
 
+            if (isRun && args[i] == "--")
+            {
+                if (i + 1 < args.Length)
+                {
+                    result.Add("--prompt=" + args[i + 1]);
+                    result.AddRange(args[(i + 2)..]);
+                }
+
+                break;
+            }
+
             result.Add(args[i]);
         }
 
         return [.. result];
     }
-
-    // An option name never contains whitespace; a sentence does.
-    private static bool IsProse(string argument) =>
-        argument.Length > 0 && argument[0] == '-' && argument.Any(char.IsWhiteSpace);
 }

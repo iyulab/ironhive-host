@@ -14,6 +14,9 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
   denies by name is not sent at all; a search names it as not permitted here.
 
 ### Changed
+- **Breaking: what follows `-p`, `--prompt` or `--instructions` is that option's value, also when it starts with a dash**, and `run -- <text>` takes the text as
+  the prompt. `-p --resume` ran with no prompt and resumed a session; now `--resume` is the prompt. For the default command and `run`. Migration: do
+  not leave `-p` without its value.
 - **`SessionManager.RestoreContextAsync` returns a text and the call written right after it as one message.** This is so since 0.103.0, whose notes did not
   say it: they were two messages before. Migration: read `Contents` of an assistant message, and do not count messages.
 
@@ -22,6 +25,7 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
   prompt it ends the session, at once: it waited for another key before. A second press before the answer has stopped still ends the process.
 - **`--provider <name> -m <model>` works with a provider that has no model in the configuration.** It failed with «its model is not set» although the command
   named one. In one-shot, interactive and `--server` runs. A configured model is still replaced by `-m` for that run only.
+
 
 ### Dependencies
 - Re-pinned sibling package(s) `IronHive.Abstractions` 0.88.0 -> 0.89.0, `IronHive.Core` 0.88.0 -> 0.89.0, `IronHive.Extensions.AI` 0.88.0 -> 0.89.0, `IronHive.Providers.Anthropic` 0.88.0 -> 0.89.0, `IronHive.Providers.Declarations` 0.88.0 -> 0.89.0, `IronHive.Providers.GoogleAI` 0.88.0 -> 0.89.0, `IronHive.Providers.OpenAI` 0.88.0 -> 0.89.0, `IronHive.Providers.OpenAI.Compatible` 0.88.0 -> 0.89.0.

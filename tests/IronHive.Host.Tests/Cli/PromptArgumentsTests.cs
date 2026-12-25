@@ -21,9 +21,7 @@ public class PromptArgumentsTests
 
     [Theory]
     [InlineData("fix the bug")]
-    [InlineData("-")]
-    [InlineData("--json")]
-    [InlineData("-x")]
+    [InlineData("")]
     public void OtherValues_PassThroughUntouched(string value)
     {
         string[] args = ["run", "-p", value];
@@ -39,12 +37,29 @@ public class PromptArgumentsTests
         PromptArguments.Normalize(args).Should().Equal(args);
     }
 
-    [Fact]
-    public void AForgottenPromptFollowedByAnOption_IsNotSwallowed()
-    {
-        string[] args = ["run", "-p", "--json", "--provider", "gpustack"];
+    [Theory]
+    [InlineData("run", "-p", "--yolo")]
+    [InlineData("run", "--prompt", "-x")]
+    [InlineData("run", "--", "--yolo")]
+    [InlineData("run", "--", "fix the bug")]
+    [InlineData("run", "--", "- a bullet")]
+    public void WhatStandsWhereThePromptBelongs_IsThePrompt(string command, string before, string text) =>
+        PromptArguments.Normalize([command, "--output", "json", before, text]).Should().Equal(command, "--output", "json", "--prompt=" + text);
 
-        PromptArguments.Normalize(args).Should().Equal(args, "an option name has no whitespace, so it is not taken for a prompt");
+    [Fact]
+    public void ACommandWithoutAPrompt_KeepsItsOwnMeaningOfTheOption()
+    {
+        string[] args = ["models", "-p", "--help"];
+
+        PromptArguments.Normalize(args).Should().Equal(args);
+        PromptArguments.Normalize(["-p", "--help"]).Should().Equal("--prompt=--help");
+    }
+
+    [Fact]
+    public void ASeparatorWithNothingAfterIt_AndASecondArgument_StayForTheParser()
+    {
+        PromptArguments.Normalize(["run", "--json", "--"]).Should().Equal("run", "--json");
+        PromptArguments.Normalize(["run", "--", "one", "two"]).Should().Equal("run", "--prompt=one", "two");
     }
 
     [Fact]

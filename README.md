@@ -534,7 +534,7 @@ beside it. A headless run cannot ask, so this file is where a runner or CI says 
 `default_action: deny` with the MCP tools it needs allowed). A tool the rules refuse whatever its arguments is also left out of what the
 model is offered, so such a run lists only the tools it can use; one allowed (or asked-about) path or command keeps a file tool or the
 shell on the list. `IRONHIVE_LOG_LEVEL=Information` names the tools left out. The rules judge paths against the working folder, not the file's own folder.
-A relative path, a blank option value, a file that does not exist and a file that is not a permission configuration fail the start (a blank variable counts as not set). A host that passes text it did not write as the prompt gives it as one token, `--prompt=<text>`: the value is then the prompt whatever it begins with. Under
+A relative path, a blank option value, a file that does not exist and a file that is not a permission configuration fail the start (a blank variable counts as not set). A host that passes text it did not write as the prompt gives it right after `-p` (or as `--prompt=<text>`, or after `run --`): it is then the prompt whatever it begins with. Under
 `--no-workspace-config` a rule in it that allows a `git` command still asks, as any other allow rule for `git` does.
 
 **Where the host keeps its own state.** The global `config.yaml`, sessions and execution logs live in `~/.ironhive`. `IRONHIVE_HOME=<absolute
