@@ -90,6 +90,16 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddIronHiveServices(this IServiceCollection services)
         => services.AddIronHiveServices(WorkspaceConfigPolicy.ReadWorkingFolder);
 
+    /// <summary>
+    /// What no program the run starts sees of the host's environment: the shell tool's commands, hooks and stdio MCP servers.
+    /// Asked for at each start: the factory is built on the pipeline the hooks are in, and learns some names when it reads the
+    /// plugins file.
+    /// </summary>
+    private static IEnumerable<string> HiddenVariables(IServiceProvider services) =>
+        services.GetRequiredService<IHostAgentLoopFactory>() is AgentLoopFactory factory
+            ? factory.HiddenVariables
+            : services.GetRequiredService<IronHiveConfig>().ShellForTools().ToToolOptions().RemoveEnvironmentVariables;
+
     /// <param name="services">The container.</param>
     /// <param name="workspace">Whether the working folder configures this run; decided once by the caller (see <see cref="WorkspaceConfigPolicy"/>).</param>
     public static IServiceCollection AddIronHiveServices(this IServiceCollection services, WorkspaceConfigPolicy workspace)
@@ -151,11 +161,7 @@ public static class ServiceCollectionExtensions
                 [.. hooks.SelectMany(file => file.Content.Rules)],
                 projectRoot,
                 sp.GetService<IMcpPluginManager>(),
-                // What the shell tool's commands do not see, a hook does not see either. Asked for at each hook: the factory is
-                // built on the pipeline the hooks are in, and learns some names when the plugins connect.
-                () => sp.GetRequiredService<IHostAgentLoopFactory>() is AgentLoopFactory factory
-                    ? factory.HiddenVariables
-                    : sp.GetRequiredService<IronHiveConfig>().ShellForTools().ToToolOptions().RemoveEnvironmentVariables,
+                () => HiddenVariables(sp),
                 sp.GetService<IModeManager>(),
                 Console.Error);
         });
@@ -218,6 +224,7 @@ public static class ServiceCollectionExtensions
                     TokenDirectory = Commands.McpSignInActions.TokenDirectory(),
                     SignInHint = Commands.McpSignInActions.Hint,
                 },
+                WithheldEnvironmentVariables = () => HiddenVariables(sp),
             };
         });
         // What each connected server says about itself (its `instructions`, unless the plugin turns serverInstructions off)

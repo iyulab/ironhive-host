@@ -316,6 +316,7 @@ public sealed class WorkspaceTrust
         }
 
         parts.AddRange((plugin.Environment ?? new Dictionary<string, string>()).Select(variable => $"with {variable.Key}={Quoted(variable.Value)}"));
+        parts.AddRange((plugin.InheritedEnvironment ?? []).Select(variable => $"is given your variable {variable}"));
         parts.AddRange((plugin.HeaderSources ?? new Dictionary<string, IMcpHeaderValueSource>())
             .Select(source => $"sends {source.Key} from {(McpHeaderSources.EnvironmentVariableOf(source.Value) is { } variable ? $"your variable {variable}" : "a file")}"));
         // A value written in the file may be a key: only the name of the header is shown.

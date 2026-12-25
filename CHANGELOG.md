@@ -25,7 +25,14 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
 - **A refused call says why in `--output jsonl`**: its `tool_result` record has `refusal_kind` (`denied`, `approval_unavailable`, `unknown_tool` …), the field the
   `json` document already had. A program that follows a run no longer needs to read the refusal's text.
 
+### Security
+- **Breaking (observed): a copy of a provider's API key under another name is kept from the model's commands too**, as with `BACKUP=${OPENAI_API_KEY}` in the
+  folder's `.env`. Migration: name a variable that commands need in `shell.environment.passthrough`.
+
 ### Changed
+- **Breaking: a stdio MCP server no longer sees the provider API keys the host reads**, as the shell tool's commands and hooks already did not. The same
+  list applies: `shell.environment.remove` hides more variables and `passthrough` keeps one. Migration: a server that calls the provider itself names the
+  variable in its plugin entry, `inheritEnv: [OPENAI_API_KEY]`; a folder's plugins file that does is shown with that name when you are asked to approve it.
 - **Breaking: what follows `-p`, `--prompt` or `--instructions` is that option's value, also when it starts with a dash**, and `run -- <text>` takes the text as
   the prompt. `-p --resume` ran with no prompt and resumed a session; now `--resume` is the prompt. For the default command and `run`. Migration: do
   not leave `-p` without its value.
@@ -46,7 +53,6 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
   prompt it ends the session, at once: it waited for another key before. A second press before the answer has stopped still ends the process.
 - **`--provider <name> -m <model>` works with a provider that has no model in the configuration.** It failed with «its model is not set» although the command
   named one. In one-shot, interactive and `--server` runs. A configured model is still replaced by `-m` for that run only.
-
 - **SIGTERM and SIGHUP end a run with its last record.** `timeout`, `docker stop` and a closed terminal ended a run with `--json` or `--output json` (`jsonl`)
   in the middle, with no `error` record. The run is cancelled first and has five seconds to end. Exit codes stay 143 and 129.
 - **A mistake in a `permissions` section that is not used does not stop the run.** With `--permissions-file` the folder's and the user's own rules are not read.

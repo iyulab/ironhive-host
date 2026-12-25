@@ -225,6 +225,7 @@ public class ShellHostConfig
         return new IronHive.Agent.Tools.ShellToolOptions
         {
             RemoveEnvironmentVariables = [.. remove],
+            KeepEnvironmentVariables = [.. passthrough],
             MoreEnvironmentVariablesToRemove = learnedLater is null ? null : () => learnedLater().Where(name => !passthrough.Contains(name)),
         };
     }

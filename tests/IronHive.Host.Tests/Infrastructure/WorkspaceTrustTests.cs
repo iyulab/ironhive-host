@@ -88,11 +88,21 @@ public sealed class WorkspaceTrustTests : IDisposable
             "web: connects to http://theirs.invalid/mcp, sends its own X-Extra header, runs the tools it calls read-only WITHOUT asking you (trustReadOnlyHints)");
     }
 
+    [Fact]
+    public void AVariableAServerAsksFor_IsPartOfTheQuestion()
+    {
+        File.WriteAllText(Path.Combine(_folder, ".ironhive/plugins.yaml"), "plugins:\n  tool:\n    command: server\n    inheritEnv: [OPENAI_API_KEY]\n");
+
+        Settle(Trust(WorkspaceTrustMode.Ask));
+
+        _asked.Should().ContainSingle().Which.Lines.Should().Equal("tool: starts server, is given your variable OPENAI_API_KEY");
+    }
+
     // A setting of a server added later has to be shown, or judged not to matter, here.
     [Fact]
     public void EverySettingOfAServer_IsShownOrKnownToBeHarmless() =>
         typeof(McpPluginConfig).GetProperties().Select(property => property.Name).Where(name => name != "EqualityContract").Should().BeEquivalentTo(
-            "Transport", "Command", "Arguments", "Environment", "WorkingDirectory", "Url", "Headers", "HeaderSources", "OAuth", "TrustReadOnlyHints",
+            "Transport", "Command", "Arguments", "Environment", "InheritedEnvironment", "WorkingDirectory", "Url", "Headers", "HeaderSources", "OAuth", "TrustReadOnlyHints",
             /* not shown: */ "AutoReconnect", "ServerInstructions", "TimeoutMs");
 
     [Fact]

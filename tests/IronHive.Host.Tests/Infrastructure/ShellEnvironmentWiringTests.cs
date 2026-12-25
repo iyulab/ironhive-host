@@ -95,6 +95,24 @@ public sealed class ShellEnvironmentWiringTests : IDisposable
         keyed.Should().AllSatisfy(s => s.ApiKey.Should().StartWith("key-from-", $"the {s.Section} key must come from a listed variable"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ThroughTheFactory_ACopyOfTheProviderKeyInTheFoldersEnvFile_IsHidden_UnlessItIsPassedThrough(bool passed)
+    {
+        var copy = "IRONHIVE_SHELL_COPY_" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        using var env = new ScopedEnv(("OPENAI_API_KEY", "sk-provider-secret-d14"), (copy, null!));
+        Directory.CreateDirectory(_root);
+        await File.WriteAllTextAsync(Path.Combine(_root, ".env"), copy + "=${OPENAI_API_KEY}\n", TestContext.Current.CancellationToken);
+        new ConfigurationManager(_root, Path.Combine(_root, "global.yaml")).Load(forceReload: true);
+        Environment.GetEnvironmentVariable(copy).Should().Be("sk-provider-secret-d14", "the folder's file made the copy");
+
+        var shell = new ShellHostConfig { Environment = new ShellEnvironmentHostConfig { Passthrough = passed ? [copy] : [] } };
+        var results = await RunCommandsThroughFactory(shell, Echo(copy));
+
+        results[0].Contains("sk-provider-secret-d14", StringComparison.Ordinal).Should().Be(passed);
+    }
+
     [Fact]
     public async Task ThroughTheFactory_AShellCommand_DoesNotSeeTheProviderKey_ButSeesTheRest()
     {
