@@ -325,14 +325,19 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(sp =>
         {
             var config = sp.GetRequiredService<IronHiveConfig>();
-            // The directory the permission rules judge paths against: «always approve» resolves folders the same way.
-            return new Services.ConsoleApprovalService(
-                config.ChatBehavior.ShowProposalRecommendation,
-                () => config.Permissions.WorkingDirectory is { Length: > 0 } configured
-                    ? configured
-                    : Directory.GetCurrentDirectory());
+            return new Services.ConsoleApprovalService(config.ChatBehavior.ShowProposalRecommendation, () => RulesDirectory(config));
         });
-        services.AddSingleton<IHumanApprovalService, Services.HostApprovalService>();
+        // «Always approve», from the terminal or a client, lasts for this process.
+        services.AddSingleton<ApprovalMemory>();
+        services.AddSingleton<Services.HostApprovalService>();
+        services.AddSingleton<IHumanApprovalService>(sp =>
+        {
+            var config = sp.GetRequiredService<IronHiveConfig>();
+            return new RememberingApprovalService(
+                sp.GetRequiredService<Services.HostApprovalService>(),
+                sp.GetRequiredService<ApprovalMemory>(),
+                request => BuiltInApprovalScopes.For(request, RulesDirectory(config)));
+        });
         services.AddSingleton<IReplanningService, ReplanningService>();
 
         // Register update service for self-update functionality
@@ -886,5 +891,8 @@ public static class ServiceCollectionExtensions
                 providersDict, sp.GetRequiredService<IChatClientProvider>(), static inner => inner));
         });
     }
-}
 
+    // The directory the permission rules judge paths against: «always approve» resolves folders the same way.
+    private static string RulesDirectory(IronHiveConfig config) =>
+        config.Permissions.WorkingDirectory is { Length: > 0 } configured ? configured : Directory.GetCurrentDirectory();
+}

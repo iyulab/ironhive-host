@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using IndexThinking.Agents;
 using IronHive.Agent.Loop;
+using IronHive.Agent.Mode;
 using IronHive.Cli.Infrastructure;
 using IronHive.Cli.Services;
 using IronHive.Extensions.AI;
@@ -147,8 +148,12 @@ public sealed class BackgroundAndImageWiringTests : IDisposable
     [Fact]
     public void Always_approve_tells_a_command_in_the_background_from_the_same_one_in_front()
     {
-        string? KeyOf(object? background) => ConsoleApprovalService.AlwaysScopeOf("ExecuteCommand",
-            new Dictionary<string, object?> { ["command"] = "npm start", ["background"] = background }, _dir)?.Key;
+        string? KeyOf(object? background) => BuiltInApprovalScopes.For(new ApprovalRequest
+        {
+            ToolName = "ExecuteCommand",
+            Arguments = new Dictionary<string, object?> { ["command"] = "npm start", ["background"] = background },
+            RiskAssessment = RiskAssessment.Risky(RiskLevel.High, "Shell", "Run it?"),
+        }, _dir)?.Items[0].Key;
 
         KeyOf(false).Should().Be(KeyOf(null));
         KeyOf(true).Should().NotBeNull().And.NotBe(KeyOf(null));

@@ -217,11 +217,14 @@ public sealed class ApprovalArgumentsTests : IDisposable
     public async Task Always_approving_one_command_does_not_approve_another()
     {
         var asked = 0;
-        var console = new ConsoleApprovalService(() => true, false, () => _dir, (_, choices) =>
-        {
-            asked++;
-            return choices.Single(c => c.StartsWith("Yes, always", StringComparison.Ordinal));
-        });
+        var console = new RememberingApprovalService(
+            new ConsoleApprovalService(() => true, false, () => _dir, (_, choices) =>
+            {
+                asked++;
+                return choices.Single(c => c.StartsWith("Yes, always", StringComparison.Ordinal));
+            }),
+            new ApprovalMemory(),
+            request => BuiltInApprovalScopes.For(request, _dir));
         Task<ApprovalResult> Ask(string tool, string command) => console.RequestApprovalAsync(new ApprovalRequest
         {
             ToolName = tool,
@@ -242,18 +245,24 @@ public sealed class ApprovalArgumentsTests : IDisposable
     [InlineData("command", "make", "cwd", "/elsewhere")]
     [InlineData("command", "git", "args", "[\"status\"]")]
     public void A_call_with_more_than_a_command_is_not_remembered(string key, string value, string other, string otherValue) =>
-        ConsoleApprovalService.AlwaysScopeOf("execute_command",
-            new Dictionary<string, object?> { [key] = value, [other] = otherValue }, _dir).Should().BeNull();
+        BuiltInApprovalScopes.For(Command("execute_command", new() { [key] = value, [other] = otherValue }), _dir).Should().BeNull();
 
     [Fact]
     public void The_same_command_of_another_tool_is_another_answer()
     {
-        string KeyOf(string tool, object? timeout = null) => ConsoleApprovalService.AlwaysScopeOf(tool,
-            new Dictionary<string, object?> { ["command"] = "make", ["timeoutMs"] = timeout }, _dir)!.Key;
+        string KeyOf(string tool, object? timeout = null) => BuiltInApprovalScopes.For(
+            Command(tool, new() { ["command"] = "make", ["timeoutMs"] = timeout }), _dir)!.Items[0].Key;
 
         KeyOf("ExecuteCommand").Should().NotBe(KeyOf("execute_command"));
         KeyOf("ExecuteCommand", 5_000).Should().Be(KeyOf("ExecuteCommand"));
     }
+
+    private static ApprovalRequest Command(string tool, Dictionary<string, object?> arguments) => new()
+    {
+        ToolName = tool,
+        Arguments = arguments,
+        RiskAssessment = RiskAssessment.Risky(RiskLevel.High, "Shell", "Run it?")
+    };
 
     private async Task<string> Screen(ApprovalRequest request, int width = 100)
     {

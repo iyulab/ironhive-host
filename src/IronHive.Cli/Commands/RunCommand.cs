@@ -35,6 +35,8 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
     private readonly IronHive.Agent.Mode.IModeManager? _modeManager;
     private readonly HookRunner? _hooks;
 
+    private readonly IronHive.Agent.Mode.ApprovalMemory? _approvals;
+
     public RunCommand(
         IHostAgentLoopFactory factory,
         IMcpPluginManager? pluginManager = null,
@@ -46,8 +48,10 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
         WorkspaceConfigPolicy? workspace = null,
         IronHive.Agent.Mode.IModeManager? modeManager = null,
         PromptInput? input = null,
-        HookRunner? hooks = null)
+        HookRunner? hooks = null,
+        IronHive.Agent.Mode.ApprovalMemory? approvals = null)
     {
+        _approvals = approvals;
         _hooks = hooks;
         _input = input ?? PromptInput.Process;
         _modeManager = modeManager;
@@ -284,6 +288,7 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
                 // The client answers the calls of a turn that ended awaiting its tools; a cancel closes them
                 HostToolResultTurn = (request, token) => hostToolTurns.ContinueAsync(request, token),
                 HostToolCancelTurn = token => hostToolTurns.CancelAsync(token),
+                Approvals = _approvals,
             };
             if (_sessionManager is not null)
             {

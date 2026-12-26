@@ -8,6 +8,8 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
 ## Unreleased
 
 ### Added
+- **What is always approved can be read and taken back**: `/approvals` and `/approvals forget <number>|all` in an interactive session, `list_approvals` and
+  `forget_approvals` on the wire (answered with `approval_list`). `hitl_request` has `always_covers`, the words to show beside an «always» choice.
 - **A client can see on the stream which messages wait for their turn: give `user_message` an `id`** (`UserMessageRequest.Id`). The server answers with
   `user_message_accepted` (`id`, `content`, `accepted_at`) as soon as it takes the message, also while a turn runs, and with `turn_started` (`id`) when its turn
   begins. An `error` of that turn, and `not_processed`, carry the same `id`. Without an `id` nothing changes. In `run --server`, `AgentServerRunner` and `AgentHttpRunner`.
@@ -34,6 +36,9 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
   folder's `.env`. Migration: name a variable that commands need in `shell.environment.passthrough`.
 
 ### Changed
+- **Breaking (observed): `run --server` remembers a client's `always_approve: true`.** It was read and forgotten, so the next call asked again. Later calls it
+  covers now run without a `hitl_request`, until the server ends or a `forget_approvals`. What it covers is what the terminal's choice covers: a folder, one
+  exact command, or a whole tool of an MCP server. Migration: a client that wants a yes for one call leaves `always_approve` out.
 - **Breaking (observed): a call that needs approval when nobody can be asked is `approval_unavailable`, not `rejected`.** A run without a terminal and a
   server without a client said that a person refused (`refusal_kind`, and `refusal` in `tool_end`). Migration: a program that looked for `rejected` there reads
   `approval_unavailable`; `rejected` is now only a person's «no».

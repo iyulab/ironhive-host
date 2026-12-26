@@ -188,6 +188,28 @@ public class AgentHttpRunnerTests
         runner.ResumeTurn.Should().BeNull("a second run must not offer the settled waits again");
     }
 
+    [Fact]
+    public async Task WhatIsAlwaysApproved_IsListedAndTakenBack()
+    {
+        var host = new FakeHost(Inbox(
+            """data: {"type":"list_approvals","id":"l1"}""",
+            """data: {"type":"forget_approvals","keys":["k1"],"id":"f1"}""",
+            """data: {"type":"shutdown"}"""));
+        var memory = new ApprovalMemory();
+        memory.Remember(ApprovalScope.Of("k1", "web_search", "this tool"));
+        using var runner = new AgentHttpRunner("http://agent-host.test", "s1", (_, _) => AsyncEnumerable.Empty<ServerEvent>(),
+            NullLogger<AgentHttpRunner>.Instance, httpHandler: host)
+        { Approvals = memory };
+
+        await runner.RunAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        host.PostedEvents.Should().ContainSingle(e => e.Contains("\"l1\"", StringComparison.Ordinal))
+            .Which.Should().Contain("approval_list").And.Contain("web_search");
+        host.PostedEvents.Should().ContainSingle(e => e.Contains("\"f1\"", StringComparison.Ordinal))
+            .Which.Should().NotContain("web_search");
+        memory.List().Should().BeEmpty();
+    }
+
     // The result of an approved call that a cancel interrupted is the client's only word on whether it ran
     [Fact]
     public async Task Cancel_DuringADeferredAnswersTurn_StillPostsTheCallsResult()

@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using System.Threading.Channels;
 using IronHive.Agent.ErrorRecovery;
+using IronHive.Agent.Mode;
 using IronHive.Host.Protocol;
 using Microsoft.Extensions.Logging;
 
@@ -62,6 +63,13 @@ public partial class AgentServerRunner
     /// server answers those requests with an <see cref="ErrorEvent"/> coded <see cref="ErrorCodes.NotSupported"/>.
     /// </summary>
     public Session.StoredSessionReader? SessionReader { get; set; }
+
+    /// <summary>
+    /// What is always approved - the memory of the <see cref="RememberingApprovalService"/> around the <see cref="HitlBridge"/>.
+    /// <see cref="ListApprovalsRequest"/> and <see cref="ForgetApprovalsRequest"/> are answered from it at once, also while a turn
+    /// runs. Without it they are answered with an <see cref="ErrorEvent"/> coded <see cref="ErrorCodes.NotSupported"/>.
+    /// </summary>
+    public ApprovalMemory? Approvals { get; set; }
 
     /// <summary>
     /// A turn to run before any message is read - the turn a previous process left waiting for approval
@@ -273,6 +281,12 @@ public partial class AgentServerRunner
                 {
                     reads.RemoveAll(task => task.IsCompleted);
                     reads.Add(AnswerSessionReadAsync(request, output, writeLock, ct));
+                    continue;
+                }
+
+                if (request is ListApprovalsRequest or ForgetApprovalsRequest)
+                {
+                    await WriteSerializedAsync(output, writeLock, ApprovalRequests.Answer(request, Approvals), CancellationToken.None);
                     continue;
                 }
 

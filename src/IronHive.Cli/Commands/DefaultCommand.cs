@@ -4,6 +4,7 @@ using IronHive.Agent.Mode;
 using IronHive.Agent.Tracking;
 using IronHive.Cli.Hooks;
 using IronHive.Cli.Infrastructure;
+using IronHive.Cli.Services;
 using IronHive.Host.Config;
 using IronHive.Host.Session;
 using IronHive.Host.Update;
@@ -36,6 +37,8 @@ public class DefaultCommand : AsyncCommand<DefaultCommand.Settings>
     // Where the update notice goes: stdout of a one-shot run carries only its record, so the notice goes to stderr there.
     private IAnsiConsole _notices = AnsiConsole.Console;
 
+    private readonly ApprovalMemory _approvals;
+
     public DefaultCommand(
         IHostAgentLoopFactory factory,
         IUsageTracker usageTracker,
@@ -45,8 +48,10 @@ public class DefaultCommand : AsyncCommand<DefaultCommand.Settings>
         IronHiveConfig config,
         WorkspaceConfigPolicy? workspace = null,
         PromptInput? input = null,
-        HookRunner? hooks = null)
+        HookRunner? hooks = null,
+        ApprovalMemory? approvals = null)
     {
+        _approvals = approvals ?? new ApprovalMemory();
         _hooks = hooks;
         _hookTurns = new HookTurns(hooks ?? HookRunner.None);
         _input = input ?? PromptInput.Process;
@@ -272,11 +277,23 @@ public class DefaultCommand : AsyncCommand<DefaultCommand.Settings>
                 continue;
             }
 
+            if (ApprovalsPrompt.IsMeant(prompt))
+            {
+                foreach (var line in ApprovalsPrompt.Run(prompt, _approvals))
+                {
+                    AnsiConsole.MarkupLine(line);
+                }
+
+                AnsiConsole.WriteLine();
+                continue;
+            }
+
             // Handle /help command
             if (prompt.StartsWith("/help", StringComparison.OrdinalIgnoreCase))
             {
                 AnsiConsole.MarkupLine("[yellow]Available commands:[/]");
                 AnsiConsole.MarkupLine("  [cyan]/model[/]  - Show provider options");
+                AnsiConsole.MarkupLine("  [cyan]/approvals[/] - Show what is always approved, and take it back");
                 AnsiConsole.MarkupLine("  [cyan]/help[/]   - Show this help");
                 AnsiConsole.MarkupLine("  [cyan]exit[/]    - Exit the program");
                 AnsiConsole.WriteLine();

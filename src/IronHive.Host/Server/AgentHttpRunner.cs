@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using IronHive.Agent.ErrorRecovery;
+using IronHive.Agent.Mode;
 using IronHive.Host.Protocol;
 using Microsoft.Extensions.Logging;
 
@@ -70,6 +71,9 @@ public sealed partial class AgentHttpRunner : IDisposable
     /// Optional callback invoked when a context update is received.
     /// </summary>
     public Action<ContextUpdateRequest>? OnContextUpdate { get; set; }
+
+    /// <summary><inheritdoc cref="AgentServerRunner.Approvals" path="/summary/node()"/></summary>
+    public ApprovalMemory? Approvals { get; set; }
 
     /// <summary>
     /// A turn to run before any inbox message - the turn a previous process left waiting for approval
@@ -381,6 +385,12 @@ public sealed partial class AgentHttpRunner : IDisposable
             if (serverRequest is ShutdownRequest)
             {
                 return true;
+            }
+
+            if (serverRequest is ListApprovalsRequest or ForgetApprovalsRequest)
+            {
+                await PostEventAsync(ApprovalRequests.Answer(serverRequest, Approvals), CancellationToken.None);
+                continue;
             }
 
             if (serverRequest is CancelRequest)

@@ -16,6 +16,8 @@ namespace IronHive.Host.Protocol;
 [JsonDerivedType(typeof(ListSessionsRequest), "list_sessions")]
 [JsonDerivedType(typeof(ReadSessionRequest), "read_session")]
 [JsonDerivedType(typeof(ToolResultRequest), "tool_result")]
+[JsonDerivedType(typeof(ListApprovalsRequest), "list_approvals")]
+[JsonDerivedType(typeof(ForgetApprovalsRequest), "forget_approvals")]
 public abstract record ServerRequest;
 
 /// <summary>
@@ -160,8 +162,8 @@ public static class HistoryRoles
 /// <param name="Id">The <see cref="HitlRequestEvent.Id"/> being answered. Without it the answer resolves the request only
 /// when exactly one is waiting.</param>
 /// <param name="ModifiedArguments">Arguments to run the call with instead of the model's, when the person edited them.</param>
-/// <param name="AlwaysApprove">The person asked to approve this kind of call from now on (the approver decides what that
-/// covers).</param>
+/// <param name="AlwaysApprove">The person asked to approve this kind of call from now on: what the request's
+/// <see cref="HitlRequestEvent.AlwaysCovers"/> named. Without that field nothing is remembered.</param>
 /// <param name="ThisCallOnly">The approval covers this one call and nothing else: an approver that decides one act at a time
 /// (a classifier or judge model answering for a person) sets it so that a policy wrapped around the approval service does not
 /// widen the yes to the calls that follow. Default <see langword="false"/>: what an approval covers is the approver's own
@@ -247,6 +249,7 @@ public record CancelRequest() : ServerRequest;
 [JsonDerivedType(typeof(SessionPageEvent), "session_page")]
 [JsonDerivedType(typeof(UserMessageAcceptedEvent), "user_message_accepted")]
 [JsonDerivedType(typeof(TurnStartedEvent), "turn_started")]
+[JsonDerivedType(typeof(ApprovalListEvent), "approval_list")]
 public abstract record ServerEvent;
 
 /// <summary>Announces the id of the session the events that follow belong to.</summary>
@@ -422,6 +425,15 @@ public record HitlRequestEvent(
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ModelProposalInfo? ModelProposal { get; init; }
+
+    /// <summary>
+    /// What an answer with <see cref="HitlResponseRequest.AlwaysApprove"/> would cover, as the end of "always approve ..." -
+    /// for example "this tool for files in /work/notes". Later calls it covers run without a request until the server ends or
+    /// a <see cref="ForgetApprovalsRequest"/> takes it back. Absent when such an answer would not be remembered: do not offer
+    /// it then.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AlwaysCovers { get; init; }
 
     /// <summary>
     /// What the tool's MCP server says the tool does; absent for a tool that is not an MCP server's or whose server says
@@ -795,6 +807,33 @@ public record PlanStepCompletedServerEvent(string PlanId, int StepIndex, bool Su
 /// <param name="Success">Whether the plan succeeded.</param>
 /// <param name="Summary">A short account of the run.</param>
 public record PlanCompletedServerEvent(string PlanId, bool Success, string Summary) : ServerEvent;
+
+// ── What is always approved (answered while a turn runs) ──
+
+/// <summary>Asks what is always approved now. Answered with an <see cref="ApprovalListEvent"/>.</summary>
+/// <param name="Id">Echoed in the answer. Optional.</param>
+public record ListApprovalsRequest([property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Id = null) : ServerRequest;
+
+/// <summary>
+/// Takes back what an "always approve" answer allowed; the next call that needs it sends a <see cref="HitlRequestEvent"/>
+/// again. Answered with an <see cref="ApprovalListEvent"/> of what is left. A key that is not there changes nothing.
+/// </summary>
+/// <param name="Keys">The <see cref="RememberedApprovalItem.Key"/>s to take back, or null for all of them.</param>
+/// <param name="Id">Echoed in the answer. Optional.</param>
+public record ForgetApprovalsRequest(
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Keys = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Id = null) : ServerRequest;
+
+/// <summary>What is always approved now, oldest first.</summary>
+/// <param name="Id">The request's id, as sent.</param>
+/// <param name="Approvals">Empty when every call that needs approval is asked about.</param>
+public record ApprovalListEvent(string? Id, IReadOnlyList<RememberedApprovalItem> Approvals) : ServerEvent;
+
+/// <summary>One thing that is always approved.</summary>
+/// <param name="Key">What <see cref="ForgetApprovalsRequest.Keys"/> takes; not for display.</param>
+/// <param name="Label">What it is, for a person. It can hold text the model wrote (a command): show it as plain text.</param>
+/// <param name="AllowedAt">When it was allowed.</param>
+public record RememberedApprovalItem(string Key, string Label, DateTimeOffset AllowedAt);
 
 // ── Reading stored sessions (read-only; answered while a turn runs) ──
 

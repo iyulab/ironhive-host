@@ -789,6 +789,7 @@ public sealed partial class HitlBridge : IHumanApprovalService, IMcpElicitationH
             Level: request.RiskAssessment.Level.ToString().ToLowerInvariant(),
             DelegatedBy: request.DelegatedBy)
         {
+            AlwaysCovers = request.AlwaysCovers?.Description,
             ModelProposal = request.ModelProposal is { } proposal ? ToWire(proposal) : null,
             DeclaredHints = request.DeclaredHints is { } hints
                 ? new DeclaredHintsInfo(hints.ReadOnly, hints.Destructive, hints.Idempotent, hints.OpenWorld)

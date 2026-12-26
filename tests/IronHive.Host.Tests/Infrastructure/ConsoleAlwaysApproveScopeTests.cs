@@ -23,15 +23,18 @@ public class ConsoleAlwaysApproveScopeTests
     {
         public List<IReadOnlyList<string>> Questions { get; } = [];
 
-        public ConsoleApprovalService Console(string? workingDirectory = null) => new(
-            hasInteractiveConsole: () => true,
-            showProposalRecommendation: false,
-            workingDirectory: () => workingDirectory ?? Root,
-            choose: (_, choices) =>
-            {
-                Questions.Add(choices);
-                return choices.FirstOrDefault(c => c.StartsWith("Yes, always", StringComparison.Ordinal)) ?? choices[0];
-            });
+        public RememberingApprovalService Console() => new RememberingApprovalService(
+            new ConsoleApprovalService(
+                hasInteractiveConsole: () => true,
+                showProposalRecommendation: false,
+                workingDirectory: () => Root,
+                choose: (_, choices) =>
+                {
+                    Questions.Add(choices);
+                    return choices.FirstOrDefault(c => c.StartsWith("Yes, always", StringComparison.Ordinal)) ?? choices[0];
+                }),
+            new ApprovalMemory(),
+            request => BuiltInApprovalScopes.For(request, Root));
     }
 
     private static ApprovalRequest Call(string tool, params (string Key, object? Value)[] arguments) => new()
@@ -41,7 +44,7 @@ public class ConsoleAlwaysApproveScopeTests
         RiskAssessment = RiskAssessment.Risky(RiskLevel.Medium, "asked", "Allow this operation?")
     };
 
-    private static async Task<bool> IsAskedAsync(ConsoleApprovalService console, Person person, ApprovalRequest request)
+    private static async Task<bool> IsAskedAsync(RememberingApprovalService console, Person person, ApprovalRequest request)
     {
         var before = person.Questions.Count;
         var result = await console.RequestApprovalAsync(request, TestContext.Current.CancellationToken);
@@ -276,10 +279,10 @@ public class ConsoleAlwaysApproveScopeTests
             ["ReadFile", "WriteFile", "EditFile", "DeleteFile", "MoveFile", "ListDirectory", "GlobFiles", "GrepFiles"]);
         foreach (var tool in judgedOnAPath)
         {
-            var one = ConsoleApprovalService.AlwaysScopeOf(tool.Name, Under(tool, "one/deep"), Root);
-            var two = ConsoleApprovalService.AlwaysScopeOf(tool.Name, Under(tool, "two/deep"), Root);
+            var one = BuiltInApprovalScopes.For(Call(tool.Name) with { Arguments = Under(tool, "one/deep") }, Root);
+            var two = BuiltInApprovalScopes.For(Call(tool.Name) with { Arguments = Under(tool, "two/deep") }, Root);
             one.Should().NotBeNull(tool.Name);
-            two!.Key.Should().NotBe(one!.Key, tool.Name);
+            two!.Items[0].Key.Should().NotBe(one!.Items[0].Key, tool.Name);
         }
     }
 
