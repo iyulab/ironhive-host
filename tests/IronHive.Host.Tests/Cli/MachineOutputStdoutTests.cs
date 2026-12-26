@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using AwesomeAssertions;
 using IronHive.Agent.Loop;
+using IronHive.Agent.Mode;
 using IronHive.Cli.Commands;
 using IronHive.Cli.Infrastructure;
 using IronHive.Host.Session;
@@ -125,6 +126,23 @@ public sealed class MachineOutputStdoutTests : IDisposable
         records[0].GetProperty("session_id").GetString().Should().Be(id);
         var session = await sessions.LoadSessionAsync(id, cancellationToken: Ct);
         (await sessions.RestoreContextAsync(session!, cancellationToken: Ct)).Should().Contain(m => m.Text == "hi");
+    }
+
+    // A program that follows a run reads why a call was refused here, in the words of the json document, not from the text.
+    [Theory]
+    [InlineData(ToolCallRefusalKind.ApprovalUnavailable, "approval_unavailable")]
+    [InlineData(null, null)]
+    public async Task UnderJsonl_AToolResult_SaysWhyTheCallWasRefused(ToolCallRefusalKind? refusal, string? expected)
+    {
+        var (app, _) = Assemble(TurnStopReason.StepLimit, refusal: refusal);
+
+        var lines = await RunAsync(app, ["-p", "hi", "-o", "jsonl"]);
+        var document = await RunAsync(app, ["-p", "hi", "-o", "json"]);
+
+        var result = lines.Out.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => JsonElement.Parse(l))
+            .Single(r => r.GetProperty("type").GetString() == "tool_result");
+        result.GetProperty("refusal_kind").GetString().Should().Be(expected);
+        JsonElement.Parse(document.Out).GetProperty("calls")[0].GetProperty("refusal_kind").GetString().Should().Be(expected);
     }
 
     [Theory]
@@ -470,7 +488,7 @@ public sealed class MachineOutputStdoutTests : IDisposable
     }
 
     private (ServiceCollection App, ISessionManager Sessions) Assemble(
-        TurnStopReason stop = TurnStopReason.Completed, Exception? fail = null)
+        TurnStopReason stop = TurnStopReason.Completed, Exception? fail = null, ToolCallRefusalKind? refusal = null)
     {
         Directory.SetCurrentDirectory(_folder);
         var sessions = new SessionManager(Path.Combine(_folder, "sessions"));
@@ -480,7 +498,7 @@ public sealed class MachineOutputStdoutTests : IDisposable
             {
                 var loop = Substitute.For<IAgentLoop>();
                 loop.RunStreamingAsync(Arg.Do<string>(_prompts.Add), Arg.Do<ChatOptions?>(_options.Add), Arg.Any<CancellationToken>())
-                    .Returns(c => Answer(stop, fail, c.ArgAt<CancellationToken>(2)));
+                    .Returns(c => Answer(stop, fail, refusal, c.ArgAt<CancellationToken>(2)));
                 loop.InitializeHistoryAsync(Arg.Do<IReadOnlyList<ChatMessage>>(_histories.Add), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
                 return Task.FromResult(loop);
             });
@@ -508,7 +526,7 @@ public sealed class MachineOutputStdoutTests : IDisposable
 
     // One text piece; a turn that does not complete also made a call that failed.
     private static async IAsyncEnumerable<AgentResponseChunk> Answer(
-        TurnStopReason stop, Exception? fail, [EnumeratorCancellation] CancellationToken cancellationToken)
+        TurnStopReason stop, Exception? fail, ToolCallRefusalKind? refusal, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         await Task.Yield();
         cancellationToken.ThrowIfCancellationRequested();
@@ -521,7 +539,7 @@ public sealed class MachineOutputStdoutTests : IDisposable
         List<ToolCallResult> calls = [];
         if (stop != TurnStopReason.Completed)
         {
-            var call = new ToolCallResult { CallId = "c1", ToolName = "read_file", Arguments = "{}", Result = "no such file", Success = false };
+            var call = new ToolCallResult { CallId = "c1", ToolName = "read_file", Arguments = "{}", Result = "no such file", Success = false, RefusalKind = refusal };
             calls.Add(call);
             yield return new AgentResponseChunk { ToolCallDelta = new ToolCallChunk { Id = "c1", NameDelta = "read_file", ArgumentsDelta = "{}", IsComplete = true } };
             yield return new AgentResponseChunk { ToolResult = call };

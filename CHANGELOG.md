@@ -12,6 +12,8 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
   did not send every registered tool then also offers the read-only `search_tools`, and the model can call what it finds from its next step on, through the same
   approval gate and permission rules. `maxResults`, `minRelevanceScore` and `maxToolsPerTurn` set the limits. While it is on, a tool that a permission rule
   denies by name is not sent at all; a search names it as not permitted here.
+- **A refused call says why in `--output jsonl`**: its `tool_result` record has `refusal_kind` (`denied`, `approval_unavailable`, `unknown_tool` …), the field the
+  `json` document already had. A program that follows a run no longer needs to read the refusal's text.
 
 ### Changed
 - **Breaking: what follows `-p`, `--prompt` or `--instructions` is that option's value, also when it starts with a dash**, and `run -- <text>` takes the text as

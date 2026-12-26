@@ -172,7 +172,7 @@ internal static class RunOutcome
             {
                 tool = c.ToolName,
                 outcome = c.CallId is { } id && unfinished.Contains(id) ? "unfinished" : OutcomeOf(c),
-                refusal_kind = c.RefusalKind is { } kind ? JsonNamingPolicy.SnakeCaseLower.ConvertName(kind.ToString()) : null,
+                refusal_kind = RefusalKindOf(c),
                 arguments = Cut(c.Arguments),
                 refusal = c.RefusalKind is not null ? Cut(c.Result) : null,
             }),
@@ -189,6 +189,10 @@ internal static class RunOutcome
     /// <summary><c>ok</c>, <c>failed</c>, <c>refused</c>, or <c>unknown</c> when the invoker did not report one.</summary>
     private static string OutcomeOf(ToolCallResult call) =>
         call.RefusalKind is not null ? "refused" : call.Success switch { true => "ok", false => "failed", null => "unknown" };
+
+    /// <summary>The <c>refusal_kind</c> of a call that was refused, <c>null</c> for one that ran.</summary>
+    public static string? RefusalKindOf(ToolCallResult call) =>
+        call.RefusalKind is { } kind ? JsonNamingPolicy.SnakeCaseLower.ConvertName(kind.ToString()) : null;
 
     private static string Cut(string text) => text.Length <= CallTextLimit ? text : string.Concat(text.AsSpan(0, CallTextLimit), "…");
 

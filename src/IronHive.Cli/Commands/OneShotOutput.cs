@@ -80,7 +80,7 @@ internal abstract class OneShotOutput(TextWriter stdout, bool showThinking)
             // A tool's outcome as it arrives; `id` pairs it with the tool_call record that started it.
             if (chunk.ToolResult is { } result)
             {
-                await WriteAsync(new { type = "tool_result", id = result.CallId, name = result.ToolName, success = result.Success, result = result.Result });
+                await WriteAsync(new { type = "tool_result", id = result.CallId, name = result.ToolName, success = result.Success, refusal_kind = RunOutcome.RefusalKindOf(result), result = result.Result });
             }
         }
 

@@ -183,7 +183,7 @@ the error itself. Keys are always present; a value that is not known is `null`.
 | `text` | `content` | Once per text delta |
 | `addendum` | `content` | A host observer's note on the turn, apart from the model's text |
 | `tool_call` | `id`, `name`, `arguments` | Once per call, complete (`arguments` is JSON-encoded) |
-| `tool_result` | `id`, `name`, `success`, `result` | When a tool finishes (`id` pairs it with its `tool_call`; `success` is `null` when the outcome is unknown) |
+| `tool_result` | `id`, `name`, `success`, `refusal_kind`, `result` | When a tool finishes (`id` pairs it with its `tool_call`; `success` is `null` when the outcome is unknown). `refusal_kind` is `null` for a call that ran; a refused one says why with the same words as `calls` in the `json` document (`denied`, `approval_unavailable`, `rejected`, `unknown_tool`, `repeated_call` …) - read it instead of the text in `result` |
 | `done` | `session_id`, `stop_reason`, `duration_ms`, `tool_calls`, `refused_tool_calls`, `failed_tool_calls`, `usage` | Last line of a turn that ended - also one that stopped short (`stop_reason` is not `completed`, exit code 2 or 3) |
 | `error` | `error`, `error_kind`, `stop_reason`, `session_id`, `usage` (of the model requests made before the cut, `null` when none reported it) | Last line instead of `done`: a failure, `--timeout` or a cancellation. With no `start` before it when the run could not start (an option the parser refuses, an unknown `-r` id, a provider that cannot be used) |
 
