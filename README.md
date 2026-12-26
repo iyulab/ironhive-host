@@ -187,6 +187,39 @@ the error itself. Keys are always present; a value that is not known is `null`.
 | `done` | `session_id`, `stop_reason`, `duration_ms`, `tool_calls`, `refused_tool_calls`, `failed_tool_calls`, `usage` | Last line of a turn that ended - also one that stopped short (`stop_reason` is not `completed`, exit code 2 or 3) |
 | `error` | `error`, `error_kind`, `stop_reason`, `session_id`, `usage` (of the model requests made before the cut, `null` when none reported it) | Last line instead of `done`: a failure, `--timeout` or a cancellation. With no `start` before it when the run could not start (an option the parser refuses, an unknown `-r` id, a provider that cannot be used) |
 
+**Reading it from .NET** - the package `IronHive.Host.Protocol` (no dependencies) has both forms as types; the CLI writes with the same ones:
+
+```csharp
+while (await process.StandardOutput.ReadLineAsync() is { } line)
+{
+    switch (RunOutput.ReadLine(line))
+    {
+        case RunTextRecord text:
+            answer.Append(text.Content);
+            break;
+        case RunToolResultRecord { RefusalKind: ToolRefusalCodes.ApprovalUnavailable or ToolRefusalCodes.Rejected or ToolRefusalCodes.Denied } refused:
+            notAllowed.Add(refused.Name);
+            break;
+        case RunDoneRecord { StopReason: StopReasons.StepLimit }:
+            // It stopped before it finished: more steps, or a smaller task.
+            break;
+        case RunErrorRecord { ErrorKind: RunErrorKinds.Provider }:
+            // The provider failed: the same run can succeed later. RunErrorKinds.Run fails the same way again.
+            break;
+    }
+}
+```
+
+`RunOutput.ReadDocument` reads the `json` form as a `RunDocument`. A record of a kind that your version does not know is a `RunUnknownRecord`,
+so a newer `ironhive` does not stop an older reader. The values, for a reader in another language:
+
+| Field | Values |
+|---|---|
+| `stop_reason` | `completed`; stopped short: `step_limit`, `wrapped_up`, `output_limit`, `tool_terminated`, `content_filter`, `awaiting_host_tools`; in an `error` record: `error`, `timeout`, `cancelled` |
+| `error_kind` | `provider` (the same run can succeed later), `run` (it fails the same way again); `null` when `stop_reason` is not `error` |
+| `refusal_kind` | `denied`, `approval_unavailable`, `rejected`, `awaiting_approval`, `result_withheld`, `invalid_arguments`, `unknown_tool`, `repeated_call`, `repeated_error`, `repeated_result`, `timed_out` |
+| `outcome` (in `calls`) | `ok`, `failed`, `refused`, `unknown`, `unfinished` |
+
 **`sessions list --output json`** — an array (`[]` if empty), one object per session:
 
 ```jsonc

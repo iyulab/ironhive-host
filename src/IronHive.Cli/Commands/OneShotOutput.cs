@@ -1,4 +1,5 @@
 using IronHive.Agent.Loop;
+using IronHive.Host.Protocol;
 
 namespace IronHive.Cli.Commands;
 
@@ -51,36 +52,36 @@ internal abstract class OneShotOutput(TextWriter stdout, bool showThinking)
         public override async Task StartAsync(string? sessionId)
         {
             await base.StartAsync(sessionId);
-            await WriteAsync(new { type = "start", session_id = sessionId });
+            await WriteAsync(new RunStartRecord(sessionId));
         }
 
         public override async Task AddAsync(AgentResponseChunk chunk)
         {
             if (ShowThinking && !string.IsNullOrEmpty(chunk.ThinkingDelta))
             {
-                await WriteAsync(new { type = "thinking", content = chunk.ThinkingDelta });
+                await WriteAsync(new RunThinkingRecord(chunk.ThinkingDelta));
             }
 
             if (!string.IsNullOrEmpty(chunk.TextDelta))
             {
-                await WriteAsync(new { type = "text", content = chunk.TextDelta });
+                await WriteAsync(new RunTextRecord(chunk.TextDelta));
             }
 
             // A turn observer's note - its own record type, so a reader can keep it apart from the model's text.
             if (!string.IsNullOrEmpty(chunk.Addendum))
             {
-                await WriteAsync(new { type = "addendum", content = chunk.Addendum });
+                await WriteAsync(new RunAddendumRecord(chunk.Addendum));
             }
 
             if (chunk.ToolCallDelta is { IsComplete: true } call && !string.IsNullOrEmpty(call.NameDelta))
             {
-                await WriteAsync(new { type = "tool_call", id = call.Id, name = call.NameDelta, arguments = call.ArgumentsDelta });
+                await WriteAsync(new RunToolCallRecord(call.Id, call.NameDelta, call.ArgumentsDelta));
             }
 
             // A tool's outcome as it arrives; `id` pairs it with the tool_call record that started it.
             if (chunk.ToolResult is { } result)
             {
-                await WriteAsync(new { type = "tool_result", id = result.CallId, name = result.ToolName, success = result.Success, refusal_kind = RunOutcome.RefusalKindOf(result), result = result.Result });
+                await WriteAsync(new RunToolResultRecord(result.CallId, result.ToolName, result.Success, RunOutcome.RefusalKindOf(result), result.Result));
             }
         }
 
@@ -90,7 +91,7 @@ internal abstract class OneShotOutput(TextWriter stdout, bool showThinking)
         public override Task FailAsync(string stopReason, string error, string? errorKind, RunReport soFar, long durationMs)
             => Stdout.WriteLineAsync(RunOutcome.ErrorLine(stopReason, error, errorKind, SessionId, soFar));
 
-        private Task WriteAsync(object record) => Stdout.WriteLineAsync(RunOutcome.Line(record));
+        private Task WriteAsync(RunRecord record) => Stdout.WriteLineAsync(RunOutput.WriteLine(record));
     }
 
     private sealed class TextOutput(TextWriter stdout, TextWriter stderr, OneShotSettings settings) : OneShotOutput(stdout, settings.ShowThinking)

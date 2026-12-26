@@ -8,6 +8,9 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
 ## Unreleased
 
 ### Added
+- **What `ironhive run --output json|jsonl` writes has types: `IronHive.Host.Protocol`'s `RunOutput.ReadLine` and `RunOutput.ReadDocument`.** Constants name
+  every `stop_reason`, `error_kind`, `refusal_kind` and `outcome` (`StopReasons`, `RunErrorKinds`, `ToolRefusalCodes`, `RunCallOutcomes`), so a program that
+  starts the CLI does not compare text. The CLI writes with the same types; its output is unchanged. The README lists the values for other languages.
 - **A model can ask for a tool that tool retrieval left out: `toolRetrieval.search.enabled`** (off by default; needs `toolRetrieval.enabled`). A request that
   did not send every registered tool then also offers the read-only `search_tools`, and the model can call what it finds from its next step on, through the same
   approval gate and permission rules. `maxResults`, `minRelevanceScore` and `maxToolsPerTurn` set the limits. While it is on, a tool that a permission rule

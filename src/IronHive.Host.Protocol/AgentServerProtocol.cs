@@ -526,7 +526,10 @@ public record TurnEndEvent(long? InputTokens = null, long? OutputTokens = null) 
     public decimal? CostUsd { get; init; }
 }
 
-/// <summary>The values of <see cref="TurnEndEvent.StopReason"/>.</summary>
+/// <summary>
+/// The values of <see cref="TurnEndEvent.StopReason"/>, and of <c>stop_reason</c> in what <c>ironhive run</c> writes
+/// (<see cref="RunDoneRecord.StopReason"/>, <see cref="RunErrorRecord.StopReason"/>, <see cref="RunDocument.StopReason"/>).
+/// </summary>
 public static class StopReasons
 {
     /// <summary>The model finished its answer.</summary>
@@ -562,6 +565,15 @@ public static class StopReasons
     /// turn.
     /// </summary>
     public const string Suspended = "suspended";
+
+    /// <summary><c>ironhive run</c> passed its <c>--timeout</c>. A server's turn does not end with it.</summary>
+    public const string Timeout = "timeout";
+
+    /// <summary>
+    /// <c>ironhive run</c> failed or did not start; <see cref="RunErrorKinds"/> says whose failure it was. A server's turn does
+    /// not end with it: it sends an <see cref="ErrorEvent"/>.
+    /// </summary>
+    public const string Error = "error";
 }
 
 /// <summary>
