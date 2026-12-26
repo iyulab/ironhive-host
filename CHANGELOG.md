@@ -15,6 +15,8 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
   session when it takes it. `read_session` returns it as an `accepted` entry (`id`, `text`, `started`), and the `user` entry of its turn has the same `id`:
   `started: false` in a session no server runs is a message that was never processed. A restarted server does not process it by itself. A client that shows
   entries by kind should skip or show `accepted`. For an embedded runner: `AgentServerRunner.MessageLog` / `AgentHttpRunner.MessageLog` (`IUserMessageLog`).
+- **An approval says what the tool's MCP server declares about it.** The terminal shows it when the server says that the tool deletes or overwrites, or that
+  it reaches outside; `hitl_request` carries the four hints as `declared_hints` (absent when the server says nothing).
 - **What `ironhive run --output json|jsonl` writes has types: `IronHive.Host.Protocol`'s `RunOutput.ReadLine` and `RunOutput.ReadDocument`.** Constants name
   every `stop_reason`, `error_kind`, `refusal_kind` and `outcome` (`StopReasons`, `RunErrorKinds`, `ToolRefusalCodes`, `RunCallOutcomes`), so a program that
   starts the CLI does not compare text. The CLI writes with the same types; its output is unchanged. The README lists the values for other languages.
@@ -32,6 +34,9 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
   folder's `.env`. Migration: name a variable that commands need in `shell.environment.passthrough`.
 
 ### Changed
+- **Breaking (observed): a call that needs approval when nobody can be asked is `approval_unavailable`, not `rejected`.** A run without a terminal and a
+  server without a client said that a person refused (`refusal_kind`, and `refusal` in `tool_end`). Migration: a program that looked for `rejected` there reads
+  `approval_unavailable`; `rejected` is now only a person's «no».
 - **Breaking: a stdio MCP server no longer sees the provider API keys the host reads**, as the shell tool's commands and hooks already did not. The same
   list applies: `shell.environment.remove` hides more variables and `passthrough` keeps one. Migration: a server that calls the provider itself names the
   variable in its plugin entry, `inheritEnv: [OPENAI_API_KEY]`; a folder's plugins file that does is shown with that name when you are asked to approve it.
@@ -40,7 +45,6 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
   not leave `-p` without its value.
 - **`SessionManager.RestoreContextAsync` returns a text and the call written right after it as one message.** This is so since 0.103.0, whose notes did not
   say it: they were two messages before. Migration: read `Contents` of an assistant message, and do not count messages.
-
 - **Breaking (observed): reading the same unchanged content a third time is refused once before it ends the turn**, and a read after an edit that restores
   earlier content no longer counts (IronHive.Agent 0.104.0).
 

@@ -422,7 +422,28 @@ public record HitlRequestEvent(
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ModelProposalInfo? ModelProposal { get; init; }
+
+    /// <summary>
+    /// What the tool's MCP server says the tool does; absent for a tool that is not an MCP server's or whose server says
+    /// nothing. The server's own claim: a reason to look twice, never a reason to allow.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DeclaredHintsInfo? DeclaredHints { get; init; }
 }
+
+/// <summary>
+/// What an MCP server declares about one of its tools (<see cref="HitlRequestEvent.DeclaredHints"/>). A value it did not declare
+/// is absent, not the protocol's default.
+/// </summary>
+/// <param name="ReadOnly">The tool only reads.</param>
+/// <param name="Destructive">The tool may delete or overwrite.</param>
+/// <param name="Idempotent">Calling it again with the same arguments changes nothing more.</param>
+/// <param name="OpenWorld">The tool reaches things outside the server, such as the web.</param>
+public record DeclaredHintsInfo(
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? ReadOnly = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Destructive = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Idempotent = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? OpenWorld = null);
 
 /// <summary>
 /// What the model proposed for a call that needs approval (<see cref="HitlRequestEvent.ModelProposal"/>): the alternatives it

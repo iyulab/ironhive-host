@@ -576,7 +576,7 @@ public sealed partial class HitlBridge : IHumanApprovalService, IMcpElicitationH
         var publish = Volatile.Read(ref _publish);
         if (publish is null)
         {
-            return ApprovalResult.Reject(NoClientReason);
+            return ApprovalResult.NobodyToAsk(NoClientReason);
         }
 
         var id = Guid.NewGuid().ToString("N");
@@ -790,6 +790,9 @@ public sealed partial class HitlBridge : IHumanApprovalService, IMcpElicitationH
             DelegatedBy: request.DelegatedBy)
         {
             ModelProposal = request.ModelProposal is { } proposal ? ToWire(proposal) : null,
+            DeclaredHints = request.DeclaredHints is { } hints
+                ? new DeclaredHintsInfo(hints.ReadOnly, hints.Destructive, hints.Idempotent, hints.OpenWorld)
+                : null,
         };
     }
 

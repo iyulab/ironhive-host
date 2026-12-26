@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
 using AwesomeAssertions;
+using IronHive.Agent.Invocation;
 using IronHive.Agent.Mode;
 using IronHive.Agent.Permissions;
 using IronHive.Host.Protocol;
@@ -53,6 +54,23 @@ public class HitlBridgeTests
 
         result.Approved.Should().BeFalse();
         result.RejectionReason.Should().Contain("no client");
+        result.Unavailable.Should().BeTrue("nobody said no");
+    }
+
+    [Fact]
+    public async Task WhatTheToolsServerDeclares_IsOnTheWire_AndWhatItLeftOutIsAbsent()
+    {
+        var (bridge, sent, attachment) = Attached();
+        using var _ = bridge;
+        using var __ = attachment;
+        var ct = TestContext.Current.CancellationToken;
+
+        var pending = bridge.RequestApprovalAsync(Request() with { DeclaredHints = new DeclaredToolHints { Destructive = true, ReadOnly = false } }, ct);
+        var evt = await sent.Reader.ReadAsync(ct);
+
+        JsonSerializer.Serialize<ServerEvent>(evt, JsonOpts).Should().Contain("\"declared_hints\":{\"read_only\":false,\"destructive\":true}");
+        bridge.Resolve(new HitlResponseRequest(false, Id: evt.Id)).Should().BeTrue();
+        await pending;
     }
 
     [Fact]

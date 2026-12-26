@@ -1,3 +1,4 @@
+using IronHive.Agent.Invocation;
 using IronHive.Agent.Mode;
 using Spectre.Console;
 
@@ -106,7 +107,7 @@ public class ConsoleApprovalService : IHumanApprovalService
 
         if (!_hasInteractiveConsole())
         {
-            return Task.FromResult(ApprovalResult.Reject(
+            return Task.FromResult(ApprovalResult.NobodyToAsk(
                 $"'{request.ToolName}' requires approval but there is no interactive console to ask on"));
         }
 
@@ -123,6 +124,18 @@ public class ConsoleApprovalService : IHumanApprovalService
         }
 
         return Task.FromResult(result);
+    }
+
+    /// <summary>What the tool's server says it does, as a line of the approval panel; empty when it says nothing worth asking about.</summary>
+    internal static string HintsMarkup(DeclaredToolHints? hints)
+    {
+        // Only what gives a reason to look twice: a server's "it only reads" must not read as this host's assurance.
+        string[] says =
+        [
+            .. hints is { Destructive: true, ReadOnly: not true } ? ["it deletes or overwrites"] : Array.Empty<string>(),
+            .. hints is { OpenWorld: true } ? ["it reaches outside, such as the web"] : Array.Empty<string>(),
+        ];
+        return says.Length == 0 ? string.Empty : Environment.NewLine + $"[bold]Its server says:[/] [yellow]{string.Join("; ", says)}[/]";
     }
 
     // Returns whether an argument was too long to show whole.
@@ -147,7 +160,7 @@ public class ConsoleApprovalService : IHumanApprovalService
             [bold]Tool:[/] [cyan]{Literal(request.ToolName)}[/]
             [bold]Risk Level:[/] [{riskColor.ToMarkup()}]{request.RiskAssessment.Level}[/]
             [bold]Reason:[/] {Literal(request.RiskAssessment.Reason ?? "Unknown")}
-            """ + askedBy))
+            """ + askedBy + HintsMarkup(request.DeclaredHints)))
             .Header($"[{riskColor.ToMarkup()}]APPROVAL REQUIRED[/]")
             .Border(BoxBorder.Double)
             .BorderColor(riskColor);

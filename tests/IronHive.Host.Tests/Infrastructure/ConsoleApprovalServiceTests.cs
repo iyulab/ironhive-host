@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using IronHive.Agent.Invocation;
 using IronHive.Agent.Mode;
 using IronHive.Agent.Permissions;
 using IronHive.Cli.Services;
@@ -101,7 +102,18 @@ public class ConsoleApprovalServiceTests
         var result = await pipeline.InvokeAsync(context, TestContext.Current.CancellationToken);
 
         Assert.False(ran);
-        Assert.Contains("Approval rejected", result!.ToString());
+        Assert.Equal(ToolCallRefusalKind.ApprovalUnavailable, Assert.IsType<ToolCallRefusal>(result).Kind);
         Assert.Contains("no interactive console", result.ToString());
+    }
+
+    [Fact]
+    public void WhatTheServerSaysTheToolDoes_IsShownWhenItIsAReasonToLookTwice()
+    {
+        ConsoleApprovalService.HintsMarkup(new DeclaredToolHints { Destructive = true, OpenWorld = true })
+            .Should().Contain("Its server says:").And.Contain("deletes or overwrites").And.Contain("reaches outside");
+
+        ConsoleApprovalService.HintsMarkup(null).Should().BeEmpty();
+        ConsoleApprovalService.HintsMarkup(new DeclaredToolHints { ReadOnly = true, Destructive = true }).Should().BeEmpty("a read-only tool's destructive hint means nothing");
+        ConsoleApprovalService.HintsMarkup(new DeclaredToolHints { ReadOnly = true }).Should().BeEmpty("a server's assurance is not this host's");
     }
 }
