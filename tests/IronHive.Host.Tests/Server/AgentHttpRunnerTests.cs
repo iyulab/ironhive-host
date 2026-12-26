@@ -30,6 +30,27 @@ public class AgentHttpRunnerTests
     }
 
     [Fact]
+    public async Task MessageWithAnId_IsAnnouncedBeforeItsTurn_AndItsErrorCarriesTheId()
+    {
+        var host = new FakeHost(Inbox(
+            """data: {"type":"user_message","id":"m1","content":"hello"}""",
+            """data: {"type":"user_message","content":"no id"}""",
+            """data: {"type":"shutdown"}"""));
+        using var runner = new AgentHttpRunner(
+            "http://agent-host.test", "s1", (_, _) => throw new InvalidOperationException("no"),
+            NullLogger<AgentHttpRunner>.Instance, httpHandler: host);
+
+        await runner.RunAsync(TestContext.Current.CancellationToken);
+
+        var types = host.PostedEvents.Select(e => System.Text.Json.JsonElement.Parse(e))
+
+            .Where(e => e.TryGetProperty("type", out _)) // the ready signal is no event
+            .Select(e => (e.GetProperty("type").GetString(), e.TryGetProperty("id", out var id) ? id.GetString() : null)).ToList();
+        types.Where(t => t.Item2 is not null).Should().Equal(("user_message_accepted", "m1"), ("turn_started", "m1"), ("error", "m1"));
+        types.Count(t => t.Item1 == "error").Should().Be(2);
+    }
+
+    [Fact]
     public async Task InboxUnreachable_RetriesWithBackoff_ThenServes()
     {
         var host = new FakeHost(

@@ -443,7 +443,7 @@ public sealed partial class AgentHttpRunner : IDisposable
                     continue;
                 }
 
-                _turns?.Enqueue(token => HandleTurnAsync(t => hostToolTurn(toolResult, t), token), PostNotProcessedAsync);
+                _turns?.Enqueue(token => HandleTurnAsync(t => hostToolTurn(toolResult, t), token), () => PostNotProcessedAsync());
                 continue;
             }
 
@@ -451,7 +451,15 @@ public sealed partial class AgentHttpRunner : IDisposable
             {
                 // The context in effect when the message arrived, not when its turn starts.
                 var context = _context;
-                _turns?.Enqueue(token => HandleTurnAsync(t => _processMessage(msg, context, t), token), PostNotProcessedAsync);
+                if (msg.Id is { } id)
+                {
+                    // Before the turn is queued, so no event of the turn can come first
+                    await PostDeliveryAsync(new UserMessageAcceptedEvent(id, msg.Content, DateTimeOffset.UtcNow));
+                }
+
+                _turns?.Enqueue(
+                    token => HandleTurnAsync(t => _processMessage(msg, context, t), token, messageId: msg.Id),
+                    () => PostNotProcessedAsync(msg.Id));
             }
         }
 
@@ -508,13 +516,18 @@ public sealed partial class AgentHttpRunner : IDisposable
     // deliverToolEnds: the turn's tool_end reports a call that was already sent (a released call sent again), so a cancel that
     // arrives meanwhile must not keep the client from hearing what became of it
     private async Task HandleTurnAsync(
-        Func<CancellationToken, IAsyncEnumerable<ServerEvent>> turn, CancellationToken ct, bool deliverToolEnds = false)
+        Func<CancellationToken, IAsyncEnumerable<ServerEvent>> turn, CancellationToken ct, bool deliverToolEnds = false, string? messageId = null)
     {
         var turnEndSent = false;
         var failed = false;
         var completed = false;
         try
         {
+            if (messageId is not null)
+            {
+                await PostDeliveryAsync(new TurnStartedEvent(messageId));
+            }
+
             await foreach (var evt in turn(ct))
             {
                 if (evt is TurnEndEvent)
@@ -529,7 +542,7 @@ public sealed partial class AgentHttpRunner : IDisposable
                 }
                 else
                 {
-                    await PostEventAsync(evt, ct);
+                    await PostEventAsync(AgentServerRunner.ForMessage(evt, messageId), ct);
                 }
             }
 
@@ -544,7 +557,7 @@ public sealed partial class AgentHttpRunner : IDisposable
             // Includes a cancellation the client did not ask for — an HTTP or stream timeout is a failure, not a cancel.
             failed = true;
             LogAgentProcessingError(ex);
-            await PostEventAsync(TurnFailures.ToErrorEvent(ex, _errorClassifier), CancellationToken.None);
+            await PostEventAsync(AgentServerRunner.ForMessage(TurnFailures.ToErrorEvent(ex, _errorClassifier), messageId), CancellationToken.None);
         }
         finally
         {
@@ -584,9 +597,9 @@ public sealed partial class AgentHttpRunner : IDisposable
         }
     }
 
-    private async Task PostNotProcessedAsync()
+    private async Task PostNotProcessedAsync(string? messageId = null)
     {
-        foreach (var evt in AgentServerRunner.NotProcessedEvents())
+        foreach (var evt in AgentServerRunner.NotProcessedEvents(messageId))
         {
             await PostEventAsync(evt, CancellationToken.None);
         }

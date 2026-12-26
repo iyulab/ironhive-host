@@ -823,6 +823,70 @@ public class AgentServerRunnerTests
         ParseEvents(output).OfType<TurnEndEvent>().Should().HaveCount(2);
     }
 
+    // A second reader of the same stream learns what was sent while a turn runs, and when each message's turn begins.
+    [Fact]
+    public async Task RunAsync_MessagesWithAnId_AreAnnouncedWhenTakenAndWhenTheirTurnBegins()
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var runner = CreateRunner(content => WaitThenEcho(content, content.EndsWith("slow", StringComparison.Ordinal) ? gate.Task : Task.CompletedTask, []));
+        var input = new BlockingLineReader();
+        await using var output = new StringWriter();
+        var synchronized = TextWriter.Synchronized(output);
+        string Written()
+        {
+            lock (synchronized)
+            {
+                return output.ToString();
+            }
+        }
+
+        var run = runner.RunAsync(input, synchronized, TestContext.Current.CancellationToken);
+
+        input.Enqueue("""{"type":"context_update","working_path":"/work"}""");
+        input.Enqueue("""{"type":"user_message","id":"m1","content":"slow"}""");
+        input.Enqueue("""{"type":"user_message","id":"m2","content":"next"}""");
+        await WaitForAsync(() => Written().Contains("\"m2\"", StringComparison.Ordinal));
+        Written().Should().NotContain("turn_end", "the second message is announced while the first one's turn runs");
+        gate.SetResult();
+        input.Enqueue("""{"type":"user_message","content":"no id"}""");
+        input.Enqueue("""{"type":"shutdown"}""");
+        await run;
+
+        var events = ParseEvents(output);
+        events.OfType<UserMessageAcceptedEvent>().Select(e => (e.Id, e.Content)).Should().Equal(("m1", "slow"), ("m2", "next"));
+        events.OfType<UserMessageAcceptedEvent>().Should().OnlyContain(e => e.AcceptedAt > DateTimeOffset.UtcNow.AddMinutes(-5));
+        events.OfType<TurnStartedEvent>().Select(e => e.Id).Should().Equal(["m1", "m2"], "a message without an id is not announced");
+        events.OfType<TurnEndEvent>().Should().HaveCount(3);
+        events.FindIndex(e => e is TurnStartedEvent { Id: "m2" }).Should().BeGreaterThan(events.FindIndex(e => e is TurnEndEvent));
+        events.FindIndex(e => e is UserMessageAcceptedEvent { Id: "m1" }).Should().BeLessThan(events.FindIndex(e => e is TurnStartedEvent { Id: "m1" }));
+        output.ToString().Should().Contain("\"accepted_at\":");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RunAsync_AnErrorOfAMessagesTurn_CarriesItsId(bool thrown)
+    {
+        var runner = CreateRunner(_ => thrown ? Throwing() : SingleEvent(new ErrorEvent("refused")));
+        using var input = BuildInput(
+            """{"type":"user_message","id":"m1","content":"a"}""", """{"type":"user_message","content":"b"}""", """{"type":"shutdown"}""");
+        await using var output = new StringWriter();
+
+        await runner.RunAsync(input, output, TestContext.Current.CancellationToken);
+
+        ParseEvents(output).OfType<ErrorEvent>().Select(e => e.Id).Should().Equal("m1", null);
+    }
+
+    private static async Task WaitForAsync(Func<bool> condition)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        limit.CancelAfter(TimeSpan.FromSeconds(30));
+        while (!condition())
+        {
+            await Task.Delay(10, limit.Token);
+        }
+    }
+
     private static async IAsyncEnumerable<ServerEvent> WaitThenEcho(string content, Task gate, List<string> order)
     {
         await gate;

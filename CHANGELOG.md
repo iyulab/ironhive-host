@@ -8,6 +8,9 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
 ## Unreleased
 
 ### Added
+- **A client can see on the stream which messages wait for their turn: give `user_message` an `id`** (`UserMessageRequest.Id`). The server answers with
+  `user_message_accepted` (`id`, `content`, `accepted_at`) as soon as it takes the message, also while a turn runs, and with `turn_started` (`id`) when its turn
+  begins. An `error` of that turn, and `not_processed`, carry the same `id`. Without an `id` nothing changes. In `run --server`, `AgentServerRunner` and `AgentHttpRunner`.
 - **What `ironhive run --output json|jsonl` writes has types: `IronHive.Host.Protocol`'s `RunOutput.ReadLine` and `RunOutput.ReadDocument`.** Constants name
   every `stop_reason`, `error_kind`, `refusal_kind` and `outcome` (`StopReasons`, `RunErrorKinds`, `ToolRefusalCodes`, `RunCallOutcomes`), so a program that
   starts the CLI does not compare text. The CLI writes with the same types; its output is unchanged. The README lists the values for other languages.

@@ -789,11 +789,14 @@ public sealed class DeferredApprovalTests : IDisposable
             var seen = new List<ServerEvent>();
             input.Enqueue("""{"type":"user_message","content":"note: buy milk"}""");
             await NextAsync<HitlRequestEvent>(output, seen, ct);
-            input.Enqueue("""{"type":"user_message","content":"hello"}""");
+            input.Enqueue("""{"type":"user_message","id":"m2","content":"hello"}""");
             input.Complete(); // EOF = graceful shutdown
 
             (await NextAsync<TurnEndEvent>(output, seen, ct)).StopReason.Should().Be(StopReasons.Suspended);
-            (await NextAsync<ErrorEvent>(output, seen, ct)).Code.Should().Be(ErrorCodes.NotProcessed, "the queued message did not run");
+            var dropped = await NextAsync<ErrorEvent>(output, seen, ct);
+            dropped.Code.Should().Be(ErrorCodes.NotProcessed, "the queued message did not run");
+            dropped.Id.Should().Be("m2", "the client learns which message to send again");
+            seen.OfType<TurnStartedEvent>().Should().BeEmpty();
             await run.WaitAsync(TimeSpan.FromSeconds(10), ct);
         }
 

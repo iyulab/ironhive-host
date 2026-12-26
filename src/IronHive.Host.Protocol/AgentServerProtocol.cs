@@ -25,7 +25,16 @@ public abstract record ServerRequest;
 public record UserMessageRequest(
     string Content,
     string? Model = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TurnOptions? Options = null) : ServerRequest;
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TurnOptions? Options = null) : ServerRequest
+{
+    /// <summary>
+    /// The client's own name for this message. With it the server says on its stream what becomes of the message: a
+    /// <see cref="UserMessageAcceptedEvent"/> when it is taken from the input, a <see cref="TurnStartedEvent"/> when its turn
+    /// begins, and the same id on every <see cref="ErrorEvent"/> of that turn. Without it none of these is written. The server does not compare ids: keep them distinct.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Id { get; init; }
+}
 
 /// <summary>
 /// Per-turn override a client sends with a <see cref="UserMessageRequest"/>. Every field is optional
@@ -236,10 +245,29 @@ public record CancelRequest() : ServerRequest;
 [JsonDerivedType(typeof(ElicitationRequestEvent), "elicitation_request")]
 [JsonDerivedType(typeof(SessionListEvent), "session_list")]
 [JsonDerivedType(typeof(SessionPageEvent), "session_page")]
+[JsonDerivedType(typeof(UserMessageAcceptedEvent), "user_message_accepted")]
+[JsonDerivedType(typeof(TurnStartedEvent), "turn_started")]
 public abstract record ServerEvent;
 
 /// <summary>Announces the id of the session the events that follow belong to.</summary>
 public record SessionStartedEvent(string SessionId) : ServerEvent;
+
+/// <summary>
+/// A <see cref="UserMessageRequest"/> that carries an id was taken from the input and will get a turn. Written in the order of
+/// the input, also while another turn runs, and before any event of its own turn. A message is waiting from this event until
+/// its <see cref="TurnStartedEvent"/>, or an <see cref="ErrorEvent"/> coded <see cref="ErrorCodes.NotProcessed"/> with its id.
+/// </summary>
+/// <param name="Id">The request's <see cref="UserMessageRequest.Id"/>, as sent.</param>
+/// <param name="Content">The request's text, as sent (without the context the server puts in front of it).</param>
+/// <param name="AcceptedAt">When the server took it.</param>
+public record UserMessageAcceptedEvent(string Id, string Content, DateTimeOffset AcceptedAt) : ServerEvent;
+
+/// <summary>
+/// The turn of a <see cref="UserMessageRequest"/> that carries an id begins: the events up to the next
+/// <see cref="TurnEndEvent"/> belong to it. A turn that is not started by such a message has no such event.
+/// </summary>
+/// <param name="Id">The request's <see cref="UserMessageRequest.Id"/>, as sent.</param>
+public record TurnStartedEvent(string Id) : ServerEvent;
 
 /// <summary>A fragment of the model's reply text; the fragments of a turn are in order.</summary>
 public record TextDeltaEvent(string Content) : ServerEvent;
@@ -580,7 +608,8 @@ public static class StopReasons
 /// A turn failed, or a request could not be read. <see cref="Message"/> is for people and may be reworded at any release;
 /// <see cref="Code"/> is for code to branch on. An error that answers a request carrying an <c>id</c> (a
 /// <see cref="ListSessionsRequest"/> or <see cref="ReadSessionRequest"/>) echoes it in <see cref="Id"/>, as the successful
-/// answer does; a failure of a turn, or of a line that could not be read, belongs to no request and has none.
+/// answer does, and so does an error of the turn a <see cref="UserMessageRequest"/> with an id started. A failure of any other
+/// turn, or of a line that could not be read, has none.
 /// </summary>
 public record ErrorEvent(string Message) : ServerEvent
 {

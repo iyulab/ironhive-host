@@ -349,9 +349,16 @@ public partial class AgentServerRunner
                     // The context in effect when the message arrived. Turns run one at a time, each ending with
                     // its TurnEndEvent before the next starts. HandleMessageAsync never throws.
                     var context = _context;
+                    if (msg.Id is { } id)
+                    {
+                        // Before the turn is queued, so no event of the turn can come first
+                        await WriteSerializedAsync(
+                            output, writeLock, new UserMessageAcceptedEvent(id, msg.Content, DateTimeOffset.UtcNow), CancellationToken.None);
+                    }
+
                     turns.Enqueue(
-                        token => HandleTurnAsync(t => _processMessage(msg, context, t), output, writeLock, token),
-                        () => WriteNotProcessedAsync(output, writeLock));
+                        token => HandleTurnAsync(t => _processMessage(msg, context, t), output, writeLock, token, msg.Id),
+                        () => WriteNotProcessedAsync(output, writeLock, msg.Id));
                 }
             }
         }
@@ -425,13 +432,19 @@ public partial class AgentServerRunner
     }
 
     private async Task HandleTurnAsync(
-        Func<CancellationToken, IAsyncEnumerable<ServerEvent>> turn, TextWriter output, SemaphoreSlim writeLock, CancellationToken ct)
+        Func<CancellationToken, IAsyncEnumerable<ServerEvent>> turn, TextWriter output, SemaphoreSlim writeLock, CancellationToken ct,
+        string? messageId = null)
     {
         var turnEndSent = false;
         var failed = false;
         var completed = false;
         try
         {
+            if (messageId is not null)
+            {
+                await WriteSerializedAsync(output, writeLock, new TurnStartedEvent(messageId), CancellationToken.None);
+            }
+
             await foreach (var evt in turn(ct))
             {
                 if (evt is TurnEndEvent)
@@ -439,7 +452,7 @@ public partial class AgentServerRunner
                     turnEndSent = true;
                 }
 
-                await WriteSerializedAsync(output, writeLock, evt, CancellationToken.None);
+                await WriteSerializedAsync(output, writeLock, ForMessage(evt, messageId), CancellationToken.None);
             }
 
             completed = true;
@@ -453,7 +466,7 @@ public partial class AgentServerRunner
             // Includes a cancellation the client did not ask for — an HTTP or stream timeout is a failure, not a cancel.
             failed = true;
             LogAgentProcessingError(ex);
-            await WriteSerializedAsync(output, writeLock, TurnFailures.ToErrorEvent(ex, _errorClassifier), CancellationToken.None);
+            await WriteSerializedAsync(output, writeLock, ForMessage(TurnFailures.ToErrorEvent(ex, _errorClassifier), messageId), CancellationToken.None);
         }
         finally
         {
@@ -514,19 +527,24 @@ public partial class AgentServerRunner
         Stop();
     }
 
+    /// <summary>An error of the turn that a message with an id started names that message.</summary>
+    internal static ServerEvent ForMessage(ServerEvent evt, string? messageId)
+        => messageId is not null && evt is ErrorEvent { Id: null } error ? error with { Id = messageId } : evt;
+
     /// <summary>The events a message gets when the server stops before its turn starts, behind a suspended one.</summary>
-    internal static IEnumerable<ServerEvent> NotProcessedEvents() =>
+    internal static IEnumerable<ServerEvent> NotProcessedEvents(string? messageId = null) =>
     [
         new ErrorEvent("The server stopped before this message was processed; it was not recorded. Send it again once the server runs.")
         {
             Code = ErrorCodes.NotProcessed,
+            Id = messageId,
         },
         new TurnEndEvent(),
     ];
 
-    private async Task WriteNotProcessedAsync(TextWriter output, SemaphoreSlim writeLock)
+    private async Task WriteNotProcessedAsync(TextWriter output, SemaphoreSlim writeLock, string? messageId = null)
     {
-        foreach (var evt in NotProcessedEvents())
+        foreach (var evt in NotProcessedEvents(messageId))
         {
             await WriteSerializedAsync(output, writeLock, evt, CancellationToken.None);
         }
