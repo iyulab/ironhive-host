@@ -806,6 +806,7 @@ Controls how `FunctionInvokingChatClient` orchestrates the tool-call iteration l
 | `RetrieveToolResults` | false | Offers `retrieve_tool_result`: a tool result that was masked or shortened is kept, and its placeholder tells the model to read it back by id instead of repeating the call (which a tool with side effects cannot). Read-only for planning mode and approval rules |
 | `ApprovalProposals` | false | Offers `propose_for_approval`: the model can tell the person approving a call what it weighed - up to 5 options, the one it recommends, or one question - in the same step as the call. `run --server` carries it as `model_proposal` on the `hitl_request`, a field of its own that is the model's claim, not something the host verified (see [Human approval over the wire](#human-approval-over-the-wire)). Information only; read-only for planning mode and approval rules |
 | `ShowProposalRecommendation` | false | Whether the terminal prompts (the approval panel and an MCP server's question) name the option the model recommends in its proposal. Off: the options and the model's reasons are listed in the order the model gave them, so the person decides from the call itself before reading what the model prefers. `run --server` is not affected - `recommended_option_id` is always on the wire and the client decides how to show it |
+| `ReasoningWhenRepeating` | none | The reasoning level of the one model call that follows a refusal for repeating the same tool call or read, when `ReasoningEffort` is set to a lower one. A model run with reasoning off tends to make the refused call again until the turn ends as stuck. The provider has to accept a changed level within a turn |
 | `ToolCallTimeoutSeconds` | none | Longest one tool call may run. Past it the call is stopped and the model reads which tool ran out of time; the same slow call three times in a row ends the turn. An approval prompt in front of the call is not timed. `run --tool-timeout <SECONDS>` overrides it for one run |
 
 ```yaml
@@ -816,6 +817,7 @@ chatBehavior:
   temperature: 0.7                    # sent on every model call; unset = no temperature sent (the model's own default)
   reasoningEffort: low                # none | low | medium | high | extra_high; unset = the model's default.
                                       # none turns thinking off; the other levels are requests a server may hold loosely
+  reasoningWhenRepeating: medium      # with reasoningEffort none or low: think on the one call after a refusal for repeating; unset = never
   maximumConsecutiveErrorsPerRequest: 3
   toolCallTimeoutSeconds: 60          # stop a tool call (a huge folder walk, a hung request) after a minute; unset = no limit
   retrieveToolResults: true           # masked/shortened tool results can be read back by id (retrieve_tool_result)

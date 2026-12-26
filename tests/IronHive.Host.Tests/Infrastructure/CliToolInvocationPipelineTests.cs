@@ -43,7 +43,7 @@ public class CliToolInvocationPipelineTests
         var walk = AIFunctionFactory.Create(
             async (string path, CancellationToken ct) => { await Task.Delay(Timeout.Infinite, ct); return "never"; }, "search_files");
         var options = new ToolInvocationOptions();
-        CliServices.ApplyToolCallTimeout(options, new ChatBehaviorConfig { ToolCallTimeoutSeconds = 1 });
+        CliServices.ApplyToolBehavior(options, new ChatBehaviorConfig { ToolCallTimeoutSeconds = 1 });
         var inner = new ScriptedChatClient(new FunctionCallContent("c1", "search_files", new Dictionary<string, object?> { ["path"] = "C:/" }));
         var client = HostChatPipeline.Decorate(
             inner,
@@ -57,14 +57,29 @@ public class CliToolInvocationPipelineTests
         refusal.Message.Should().Contain("'search_files'").And.Contain("1 s");
     }
 
+    [Fact]
+    public void ApplyToolBehavior_SetsTheLevelAStuckModelReasonsAt()
+    {
+        var options = new ToolInvocationOptions { ReasoningWhenRepeating = ReasoningEffort.High };
+
+        CliServices.ApplyToolBehavior(options, new ChatBehaviorConfig { ReasoningWhenRepeating = "medium" });
+        options.ReasoningWhenRepeating.Should().Be(ReasoningEffort.Medium);
+
+        CliServices.ApplyToolBehavior(options, new ChatBehaviorConfig());
+        options.ReasoningWhenRepeating.Should().BeNull();
+
+        var act = () => CliServices.ApplyToolBehavior(options, new ChatBehaviorConfig { ReasoningWhenRepeating = "max" });
+        act.Should().Throw<ArgumentException>().Which.ParamName.Should().Be("chatBehavior.reasoningWhenRepeating");
+    }
+
     [Theory]
     [InlineData(null, null)]
     [InlineData(30, 30)]
-    public void ApplyToolCallTimeout_SetsTheLimitFromConfig(int? seconds, int? expected)
+    public void ApplyToolBehavior_SetsTheLimitFromConfig(int? seconds, int? expected)
     {
         var options = new ToolInvocationOptions { MaxInvocationDuration = TimeSpan.FromMinutes(9) };
 
-        CliServices.ApplyToolCallTimeout(options, new ChatBehaviorConfig { ToolCallTimeoutSeconds = seconds });
+        CliServices.ApplyToolBehavior(options, new ChatBehaviorConfig { ToolCallTimeoutSeconds = seconds });
 
         options.MaxInvocationDuration.Should().Be(expected is { } s ? TimeSpan.FromSeconds(s) : null);
     }
@@ -72,9 +87,9 @@ public class CliToolInvocationPipelineTests
     [Theory]
     [InlineData(0)]
     [InlineData(-5)]
-    public void ApplyToolCallTimeout_RefusesANonPositiveValue_InsteadOfIgnoringIt(int seconds)
+    public void ApplyToolBehavior_RefusesANonPositiveValue_InsteadOfIgnoringIt(int seconds)
     {
-        var act = () => CliServices.ApplyToolCallTimeout(new ToolInvocationOptions(), new ChatBehaviorConfig { ToolCallTimeoutSeconds = seconds });
+        var act = () => CliServices.ApplyToolBehavior(new ToolInvocationOptions(), new ChatBehaviorConfig { ToolCallTimeoutSeconds = seconds });
 
         act.Should().Throw<InvalidOperationException>().WithMessage("*toolCallTimeoutSeconds*");
     }

@@ -91,7 +91,7 @@ public static class HostChatPipeline
     /// <item><see cref="RepeatedErrorGuardMiddleware"/> — the same error three times in a row ends the turn with a result; a call refused for its arguments counts.</item>
     /// <item><see cref="InvalidArgumentsMiddleware"/> — a call whose arguments could not be parsed, that leaves out a required one, or whose value does not convert is not run.</item>
     /// <item><see cref="RepeatedCallGuardMiddleware"/> — the same call after three successful runs in a row is not run.</item>
-    /// <item><see cref="RepeatedResultGuardMiddleware"/> — the same result on a third separate visit ends the turn with the cause.</item>
+    /// <item><see cref="RepeatedResultGuardMiddleware"/> — the same unchanged result on a third separate visit is refused, and the next such read ends the turn with the cause.</item>
     /// <item><see cref="ApprovalGateMiddleware"/> — Planning mode, then the permission rules and the approval prompt (Allow / Deny / Ask).</item>
     /// <item><see cref="ResilientArgumentsMiddleware"/> — the same refusal for arguments that do not bind, with a recovery directive, when the step above is turned off.</item>
     /// </list>

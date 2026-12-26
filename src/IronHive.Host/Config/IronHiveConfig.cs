@@ -559,6 +559,14 @@ public class ChatBehaviorConfig
     public string? ReasoningEffort { get; set; }
 
     /// <summary>
+    /// How much the model reasons on the one call after it was refused for repeating itself, when <see cref="ReasoningEffort"/>
+    /// is a lower level: the same values, <c>none</c> not among the useful ones. For a model run with reasoning off or low,
+    /// which otherwise tends to make the refused call again until the turn ends as stuck. The provider has to accept a changed
+    /// level within a tool loop. Null (the default): the level never changes.
+    /// </summary>
+    public string? ReasoningWhenRepeating { get; set; }
+
+    /// <summary>
     /// Longest one tool call may run, in seconds. Past it the call is stopped and the model reads that the tool ran out
     /// of time (so it can ask for less), and the same slow call repeated three times ends the turn. Only the tool's own
     /// run is timed — an approval prompt in front of it is not. Null (the default): no limit. Must be positive when set.

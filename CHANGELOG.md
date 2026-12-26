@@ -24,6 +24,8 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
   denies by name is not sent at all; a search names it as not permitted here.
 - **A refused call says why in `--output jsonl`**: its `tool_result` record has `refusal_kind` (`denied`, `approval_unavailable`, `unknown_tool` …), the field the
   `json` document already had. A program that follows a run no longer needs to read the refusal's text.
+- **`chatBehavior.reasoningWhenRepeating`: a model that runs with reasoning off can think when it is stuck** (off by default). The one model call after a
+  refusal for repeating the same tool call runs at that level, then the turn goes back to `reasoningEffort`.
 
 ### Security
 - **Breaking (observed): a copy of a provider's API key under another name is kept from the model's commands too**, as with `BACKUP=${OPENAI_API_KEY}` in the
@@ -38,6 +40,9 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
   not leave `-p` without its value.
 - **`SessionManager.RestoreContextAsync` returns a text and the call written right after it as one message.** This is so since 0.103.0, whose notes did not
   say it: they were two messages before. Migration: read `Contents` of an assistant message, and do not count messages.
+
+- **Breaking (observed): reading the same unchanged content a third time is refused once before it ends the turn**, and a read after an edit that restores
+  earlier content no longer counts (IronHive.Agent 0.104.0).
 
 ### Fixed
 - **Breaking (observed): `ironhive doctor` no longer calls local inference reachable without trying it, and exits 1 when it does not load.** When a run would use local inference, it warns while the model is not

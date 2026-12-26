@@ -42,13 +42,18 @@ namespace IronHive.Cli.Infrastructure;
 public static class ServiceCollectionExtensions
 {
     /// <summary>
-    /// Sets the per-call tool time limit from <see cref="ChatBehaviorConfig.ToolCallTimeoutSeconds"/>. Called when a
+    /// Sets the per-call tool time limit from <see cref="ChatBehaviorConfig.ToolCallTimeoutSeconds"/> and the level a stuck
+    /// model reasons at from <see cref="ChatBehaviorConfig.ReasoningWhenRepeating"/>. Called when a
     /// chat client is created — after <c>run --tool-timeout</c> has written the config — so the pipeline built earlier
     /// reads the turn's setting.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The configured value is zero or negative.</exception>
-    internal static void ApplyToolCallTimeout(ToolInvocationOptions options, ChatBehaviorConfig behavior)
+    /// <exception cref="InvalidOperationException">The configured limit is zero or negative.</exception>
+    /// <exception cref="ArgumentException">The configured level is not one of <see cref="ReasoningEffortName.Values"/>.</exception>
+    internal static void ApplyToolBehavior(ToolInvocationOptions options, ChatBehaviorConfig behavior)
     {
+        options.ReasoningWhenRepeating = behavior.ReasoningWhenRepeating is { } level
+            ? ReasoningEffortName.Parse(level, "chatBehavior.reasoningWhenRepeating")
+            : null;
         options.MaxInvocationDuration = behavior.ToolCallTimeoutSeconds switch
         {
             null => null,
@@ -858,7 +863,7 @@ public static class ServiceCollectionExtensions
                 toolInvocationOptions), sp.GetRequiredService<HookRunner>());
             IChatClient ClientDecorator(IChatClient inner)
             {
-                ApplyToolCallTimeout(toolInvocationOptions, config.ChatBehavior);
+                ApplyToolBehavior(toolInvocationOptions, config.ChatBehavior);
                 // compaction.maxContextTokens is the window the user declared for a model nothing else knows: the budget
                 // guard uses it too when the provider reports none.
                 return HostChatPipeline.Decorate(inner, config.ChatBehavior, toolInvocationPipeline, OtlpTracing.ChatSourceName,
