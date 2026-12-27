@@ -10,6 +10,7 @@ namespace IronHive.Host.Tests.Infrastructure;
 /// The CLI assembles its services without <c>AddIronHiveAgent</c>, so what a connected MCP server says about itself reaches the
 /// model only if the CLI registers the contributor over its own plugin manager.
 /// </summary>
+[Collection("ProcessWorkingDirectoryScope")]
 public sealed class McpServerInstructionsWiringTests : IDisposable
 {
     private readonly string _folder = Path.Combine(Path.GetTempPath(), "ironhive-mcp-instructions-" + Guid.NewGuid().ToString("N"));
