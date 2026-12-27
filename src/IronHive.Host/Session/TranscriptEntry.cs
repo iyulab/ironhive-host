@@ -11,6 +11,8 @@ namespace IronHive.Host.Session;
 [JsonDerivedType(typeof(SessionEndEntry), "session_end")]
 [JsonDerivedType(typeof(SessionResumeEntry), "session_resume")]
 [JsonDerivedType(typeof(UserMessageEntry), "user_message")]
+[JsonDerivedType(typeof(MessageAcceptedEntry), "message_accepted")]
+[JsonDerivedType(typeof(MessageStartedEntry), "message_started")]
 [JsonDerivedType(typeof(AssistantMessageEntry), "assistant_message")]
 [JsonDerivedType(typeof(ToolUseEntry), "tool_use")]
 [JsonDerivedType(typeof(ToolResultEntry), "tool_result")]
@@ -110,6 +112,35 @@ public record UserMessageEntry : TranscriptEntry
     [JsonPropertyName("outcome")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CallOutcome? Outcome { get; init; }
+
+    /// <summary>The id the client gave the message (<see cref="MessageAcceptedEntry.Id"/>); null when it gave none.</summary>
+    [JsonPropertyName("id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Id { get; init; }
+}
+
+/// <summary>
+/// A server took a message with an id from its input. It is not part of the conversation: the turn, once it begins, writes a
+/// <see cref="MessageStartedEntry"/> and its own <see cref="UserMessageEntry"/> with the same id. Without a
+/// <see cref="MessageStartedEntry"/> the message still waits, or the process ended before its turn.
+/// </summary>
+public record MessageAcceptedEntry : TranscriptEntry
+{
+    /// <summary>The message's id, as the client sent it.</summary>
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+
+    /// <summary>The message's text, as the client sent it.</summary>
+    [JsonPropertyName("content")]
+    public required string Content { get; init; }
+}
+
+/// <summary>The turn of a <see cref="MessageAcceptedEntry"/> began.</summary>
+public record MessageStartedEntry : TranscriptEntry
+{
+    /// <summary>The message's id, as the client sent it.</summary>
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
 }
 
 /// <summary>

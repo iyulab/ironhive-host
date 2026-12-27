@@ -21,6 +21,9 @@ public partial class AgentServerRunner
     // How long the loop's end waits for the input reader before leaving it to finish on its own.
     private static readonly TimeSpan ReaderStopGrace = TimeSpan.FromSeconds(1);
 
+    [LoggerMessage(Level = LogLevel.Error, Message = "A user message could not be written to the session record")]
+    private partial void LogMessageNotRecorded(Exception ex);
+
     [LoggerMessage(Level = LogLevel.Error, Message = "Agent processing error")]
     private partial void LogAgentProcessingError(Exception ex);
 
@@ -81,6 +84,12 @@ public partial class AgentServerRunner
     /// <see cref="HitlBridge.ElicitationDeferAfter"/> unset.
     /// </summary>
     public Func<AwaitingInputAnswer, CancellationToken, IAsyncEnumerable<ServerEvent>>? AwaitingInputTurn { get; set; }
+
+    /// <summary>
+    /// Hears each <see cref="UserMessageRequest"/> with an id when it is taken and when its turn begins - typically the session's
+    /// <see cref="Session.SessionTurnRecorder"/>, so a message that waits is on record even if the process is killed.
+    /// </summary>
+    public IUserMessageLog? MessageLog { get; set; }
 
     /// <summary>
     /// Continues the turn a <see cref="ToolResultRequest"/> answers - the one that ended
@@ -352,8 +361,9 @@ public partial class AgentServerRunner
                     if (msg.Id is { } id)
                     {
                         // Before the turn is queued, so no event of the turn can come first
-                        await WriteSerializedAsync(
-                            output, writeLock, new UserMessageAcceptedEvent(id, msg.Content, DateTimeOffset.UtcNow), CancellationToken.None);
+                        var at = DateTimeOffset.UtcNow;
+                        await LogMessageAsync(log => log.AcceptedAsync(id, msg.Content, at, CancellationToken.None));
+                        await WriteSerializedAsync(output, writeLock, new UserMessageAcceptedEvent(id, msg.Content, at), CancellationToken.None);
                     }
 
                     turns.Enqueue(
@@ -431,6 +441,23 @@ public partial class AgentServerRunner
         await WriteSerializedAsync(output, writeLock, answer, CancellationToken.None);
     }
 
+    private async Task LogMessageAsync(Func<IUserMessageLog, Task> write)
+    {
+        if (MessageLog is not { } log)
+        {
+            return;
+        }
+
+        try
+        {
+            await write(log);
+        }
+        catch (Exception ex)
+        {
+            LogMessageNotRecorded(ex);
+        }
+    }
+
     private async Task HandleTurnAsync(
         Func<CancellationToken, IAsyncEnumerable<ServerEvent>> turn, TextWriter output, SemaphoreSlim writeLock, CancellationToken ct,
         string? messageId = null)
@@ -442,6 +469,7 @@ public partial class AgentServerRunner
         {
             if (messageId is not null)
             {
+                await LogMessageAsync(log => log.StartedAsync(messageId, CancellationToken.None));
                 await WriteSerializedAsync(output, writeLock, new TurnStartedEvent(messageId), CancellationToken.None);
             }
 
@@ -534,7 +562,7 @@ public partial class AgentServerRunner
     /// <summary>The events a message gets when the server stops before its turn starts, behind a suspended one.</summary>
     internal static IEnumerable<ServerEvent> NotProcessedEvents(string? messageId = null) =>
     [
-        new ErrorEvent("The server stopped before this message was processed; it was not recorded. Send it again once the server runs.")
+        new ErrorEvent("The server stopped before this message was processed. Send it again once the server runs.")
         {
             Code = ErrorCodes.NotProcessed,
             Id = messageId,

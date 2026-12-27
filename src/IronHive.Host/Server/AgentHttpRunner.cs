@@ -30,6 +30,9 @@ namespace IronHive.Host.Server;
 /// </remarks>
 public sealed partial class AgentHttpRunner : IDisposable
 {
+    [LoggerMessage(Level = LogLevel.Error, Message = "A user message could not be written to the session record")]
+    private partial void LogMessageNotRecorded(Exception ex);
+
     [LoggerMessage(Level = LogLevel.Error, Message = "Agent processing error")]
     private partial void LogAgentProcessingError(Exception ex);
 
@@ -89,6 +92,12 @@ public sealed partial class AgentHttpRunner : IDisposable
     /// <see cref="HitlBridge.ElicitationDeferAfter"/> unset.
     /// </summary>
     public Func<AwaitingInputAnswer, CancellationToken, IAsyncEnumerable<ServerEvent>>? AwaitingInputTurn { get; set; }
+
+    /// <summary>
+    /// Hears each <see cref="UserMessageRequest"/> with an id when it is taken and when its turn begins - typically the session's
+    /// <see cref="Session.SessionTurnRecorder"/>, so a message that waits is on record even if the process is killed.
+    /// </summary>
+    public IUserMessageLog? MessageLog { get; set; }
 
     /// <summary>
     /// Continues the turn a <see cref="ToolResultRequest"/> answers - the one that ended
@@ -454,7 +463,9 @@ public sealed partial class AgentHttpRunner : IDisposable
                 if (msg.Id is { } id)
                 {
                     // Before the turn is queued, so no event of the turn can come first
-                    await PostDeliveryAsync(new UserMessageAcceptedEvent(id, msg.Content, DateTimeOffset.UtcNow));
+                    var at = DateTimeOffset.UtcNow;
+                    await LogMessageAsync(log => log.AcceptedAsync(id, msg.Content, at, CancellationToken.None));
+                    await PostDeliveryAsync(new UserMessageAcceptedEvent(id, msg.Content, at));
                 }
 
                 _turns?.Enqueue(
@@ -513,6 +524,23 @@ public sealed partial class AgentHttpRunner : IDisposable
         }
     }
 
+    private async Task LogMessageAsync(Func<IUserMessageLog, Task> write)
+    {
+        if (MessageLog is not { } log)
+        {
+            return;
+        }
+
+        try
+        {
+            await write(log);
+        }
+        catch (Exception ex)
+        {
+            LogMessageNotRecorded(ex);
+        }
+    }
+
     // deliverToolEnds: the turn's tool_end reports a call that was already sent (a released call sent again), so a cancel that
     // arrives meanwhile must not keep the client from hearing what became of it
     private async Task HandleTurnAsync(
@@ -525,6 +553,7 @@ public sealed partial class AgentHttpRunner : IDisposable
         {
             if (messageId is not null)
             {
+                await LogMessageAsync(log => log.StartedAsync(messageId, CancellationToken.None));
                 await PostDeliveryAsync(new TurnStartedEvent(messageId));
             }
 

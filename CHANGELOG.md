@@ -11,6 +11,10 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
 - **A client can see on the stream which messages wait for their turn: give `user_message` an `id`** (`UserMessageRequest.Id`). The server answers with
   `user_message_accepted` (`id`, `content`, `accepted_at`) as soon as it takes the message, also while a turn runs, and with `turn_started` (`id`) when its turn
   begins. An `error` of that turn, and `not_processed`, carry the same `id`. Without an `id` nothing changes. In `run --server`, `AgentServerRunner` and `AgentHttpRunner`.
+- **A message that waits for its turn is in the session record, also when the server is killed.** `run --server` writes a `user_message` with an `id` to the
+  session when it takes it. `read_session` returns it as an `accepted` entry (`id`, `text`, `started`), and the `user` entry of its turn has the same `id`:
+  `started: false` in a session no server runs is a message that was never processed. A restarted server does not process it by itself. A client that shows
+  entries by kind should skip or show `accepted`. For an embedded runner: `AgentServerRunner.MessageLog` / `AgentHttpRunner.MessageLog` (`IUserMessageLog`).
 - **What `ironhive run --output json|jsonl` writes has types: `IronHive.Host.Protocol`'s `RunOutput.ReadLine` and `RunOutput.ReadDocument`.** Constants name
   every `stop_reason`, `error_kind`, `refusal_kind` and `outcome` (`StopReasons`, `RunErrorKinds`, `ToolRefusalCodes`, `RunCallOutcomes`), so a program that
   starts the CLI does not compare text. The CLI writes with the same types; its output is unchanged. The README lists the values for other languages.
@@ -29,6 +33,8 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
   say it: they were two messages before. Migration: read `Contents` of an assistant message, and do not count messages.
 
 ### Fixed
+- **Reading a session while its turn runs no longer makes a write fail on Windows.** `read_session` and the turn opened the same file at the same moment, and the entry being
+  written was lost with an `IOException`.
 - **Ctrl+C in the interactive session stops the answer being written and keeps the session.** It said «Ready for next input» and ended the session. At the
   prompt it ends the session, at once: it waited for another key before. A second press before the answer has stopped still ends the process.
 - **`--provider <name> -m <model>` works with a provider that has no model in the configuration.** It failed with «its model is not set» although the command

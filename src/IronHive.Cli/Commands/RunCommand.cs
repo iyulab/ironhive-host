@@ -249,6 +249,12 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
                     askedWith = msg.Options;
                 }
 
+                if (recorder is not null)
+                {
+                    // Null too: a message without an id must not take the id of one that was refused before it was recorded
+                    recorder.MessageId = msg.Id;
+                }
+
                 await foreach (var evt in hostToolTurns.RunAsync(msg, token))
                 {
                     yield return evt;
@@ -283,6 +289,8 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
                 // Earlier conversations: a client lists the stored sessions and reads one, beside the running turn
                 runner.SessionReader = new StoredSessionReader(_sessionManager, Directory.GetCurrentDirectory());
             }
+            // A message with an id is on record from the moment it is taken, so one that waits survives a killed process
+            runner.MessageLog = recorder;
             if (_errorRecovery is not null)
             {
                 // The same classifier error recovery uses (with the gateways' failure readers), so ErrorEvent.Code agrees with it.

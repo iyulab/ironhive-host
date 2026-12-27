@@ -72,8 +72,10 @@ public sealed class StoredSessionReader
         }
 
         var limit = Math.Clamp(request.Limit ?? DefaultReadLimit, 1, MaxReadLimit);
-        var entries = (await _sessions.ReadTranscriptAsync(session, cancellationToken))
-            .Select(ToItem)
+        var transcript = await _sessions.ReadTranscriptAsync(session, cancellationToken);
+        var started = transcript.OfType<MessageStartedEntry>().Select(e => e.Id).ToHashSet(StringComparer.Ordinal);
+        var entries = transcript
+            .Select(e => ToItem(e, started))
             .OfType<SessionEntryItem>()
             .ToList();
         var page = entries.Skip(offset).Take(limit).ToList();
@@ -102,15 +104,17 @@ public sealed class StoredSessionReader
     }
 
     // Only what a conversation view shows: bookkeeping entries (start, end, resume, approval waits) are not part of it.
-    private static SessionEntryItem? ToItem(TranscriptEntry entry) =>
-        Shape(entry) is { } item ? item with { RecordedAt = entry.Timestamp } : null;
+    private static SessionEntryItem? ToItem(TranscriptEntry entry, HashSet<string> started) =>
+        Shape(entry, started) is { } item ? item with { RecordedAt = entry.Timestamp } : null;
 
-    private static SessionEntryItem? Shape(TranscriptEntry entry) => entry switch
+    private static SessionEntryItem? Shape(TranscriptEntry entry, HashSet<string> started) => entry switch
     {
         UserMessageEntry { Outcome: { } outcome } note =>
             new SessionEntryItem(
                 "call_outcome", note.Content, Tool: outcome.Tool, CallId: outcome.CallId, Refusal: outcome.Refusal, Outcome: outcome.Status),
-        UserMessageEntry user => new SessionEntryItem("user", user.Content),
+        UserMessageEntry user => new SessionEntryItem("user", user.Content) { Id = user.Id },
+        MessageAcceptedEntry accepted =>
+            new SessionEntryItem("accepted", accepted.Content) { Id = accepted.Id, Started = started.Contains(accepted.Id) },
         AssistantMessageEntry assistant => new SessionEntryItem("assistant", assistant.Content),
         ToolUseEntry use => new SessionEntryItem("tool_use", Tool: use.Tool, Input: ToJson(use.Input), CallId: use.ToolUseId),
         ToolResultEntry result => new SessionEntryItem(

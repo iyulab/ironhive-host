@@ -171,14 +171,33 @@ public class SessionManager : ISessionManager
     }
 
     /// <inheritdoc />
-    public async Task SaveUserMessageAsync(Session session, string content, CancellationToken cancellationToken = default)
+    public Task SaveUserMessageAsync(Session session, string content, CancellationToken cancellationToken = default) =>
+        SaveUserMessageAsync(session, content, messageId: null, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task SaveUserMessageAsync(Session session, string content, string? messageId, CancellationToken cancellationToken)
     {
         var entry = new UserMessageEntry
         {
             Timestamp = DateTimeOffset.UtcNow,
-            Content = content
+            Content = content,
+            Id = messageId
         };
         await AppendEntryAsync(session.TranscriptPath, entry);
+    }
+
+    /// <inheritdoc />
+    public async Task SaveMessageAcceptedAsync(Session session, MessageAcceptedEntry accepted, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(accepted);
+        await AppendEntryAsync(session.TranscriptPath, accepted);
+    }
+
+    /// <inheritdoc />
+    public async Task SaveMessageStartedAsync(Session session, string messageId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(messageId);
+        await AppendEntryAsync(session.TranscriptPath, new MessageStartedEntry { Timestamp = DateTimeOffset.UtcNow, Id = messageId });
     }
 
     /// <inheritdoc />
@@ -448,11 +467,23 @@ public class SessionManager : ISessionManager
         return Task.CompletedTask;
     }
 
+    // A server writes a message it takes while the running turn writes its own entries, and a client may read the session then:
+    // on Windows two of these at once fail to open the file.
+    private static readonly SemaphoreSlim FileGate = new(1, 1);
+
     private async Task AppendEntryAsync(string transcriptPath, TranscriptEntry entry)
     {
         // Serialize as base type to include polymorphic type discriminator
         var json = JsonSerializer.Serialize<TranscriptEntry>(entry, _jsonOptions);
-        await File.AppendAllTextAsync(transcriptPath, json + Environment.NewLine);
+        await FileGate.WaitAsync();
+        try
+        {
+            await File.AppendAllTextAsync(transcriptPath, json + Environment.NewLine);
+        }
+        finally
+        {
+            FileGate.Release();
+        }
     }
 
     /// <inheritdoc />
@@ -471,7 +502,16 @@ public class SessionManager : ISessionManager
             return entries;
         }
 
-        var lines = await File.ReadAllLinesAsync(transcriptPath);
+        string[] lines;
+        await FileGate.WaitAsync();
+        try
+        {
+            lines = await File.ReadAllLinesAsync(transcriptPath);
+        }
+        finally
+        {
+            FileGate.Release();
+        }
 
         foreach (var line in lines)
         {

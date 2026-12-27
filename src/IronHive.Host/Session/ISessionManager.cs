@@ -70,6 +70,22 @@ public interface ISessionManager
     Task SaveUserMessageAsync(Session session, string content, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Saves a user message with the id its client gave it (<see cref="UserMessageEntry.Id"/>). A manager that keeps no ids
+    /// saves the message without it (the default).
+    /// </summary>
+    Task SaveUserMessageAsync(Session session, string content, string? messageId, CancellationToken cancellationToken) =>
+        SaveUserMessageAsync(session, content, cancellationToken);
+
+    /// <summary>
+    /// Saves that a server took a message from its input (<see cref="MessageAcceptedEntry"/>), possibly while a turn is being
+    /// written. A manager that keeps no such entries loses a waiting message when the process is killed (the default).
+    /// </summary>
+    Task SaveMessageAcceptedAsync(Session session, MessageAcceptedEntry accepted, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+    /// <summary>Saves that the turn of an accepted message began (<see cref="MessageStartedEntry"/>).</summary>
+    Task SaveMessageStartedAsync(Session session, string messageId, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+    /// <summary>
     /// Saves an assistant message to the session transcript.
     /// </summary>
     Task SaveAssistantMessageAsync(Session session, string content, CancellationToken cancellationToken = default);

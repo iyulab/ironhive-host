@@ -829,13 +829,16 @@ public record SessionPageEvent(string? Id, string SessionId, IReadOnlyList<Sessi
 /// <c>tool_use</c> (<paramref name="Tool"/>, <paramref name="Input"/>, <paramref name="CallId"/>), <c>tool_result</c>
 /// (<paramref name="CallId"/>, <paramref name="Text"/>, <paramref name="IsError"/>, <paramref name="Refusal"/>) or
 /// <c>call_outcome</c> (<paramref name="CallId"/>, <paramref name="Tool"/>, <paramref name="Outcome"/>,
-/// <paramref name="Refusal"/>, <paramref name="Text"/>). The shape is this protocol's own; the stored transcript format behind it can change without
+/// <paramref name="Refusal"/>, <paramref name="Text"/>), or <c>accepted</c> (<c>Id</c>, <paramref name="Text"/>, <c>Started</c>). The shape is this protocol's own; the stored transcript format behind it can change without
 /// changing it.
 /// <para><c>Refusal</c> is the <see cref="ToolRefusalCodes"/> value the live <c>tool_end</c> carried, null for an ordinary
 /// result; some are given after the tool ran (<c>result_withheld</c>, <c>timed_out</c>). A released call (<c>awaiting_input</c>, <c>awaiting_approval</c>) has not failed: its
 /// <c>call_outcome</c> follows once the person answers or the wait expires.</para>
 /// <para>A <c>call_outcome</c> is the engine's note to the model about a call its turn went on without - nobody typed it -
 /// and <c>Outcome</c> is one of <see cref="CallOutcomeCodes"/>.</para>
+/// <para><c>accepted</c> is not part of the conversation: the server took a <see cref="UserMessageRequest"/> with an id. Its turn,
+/// once it begins, has its own <c>user</c> entry with the same <c>Id</c>. While <c>Started</c> is false the message waits - or, when
+/// no server runs the session, it was never processed; starting the session again does not process it.</para>
 /// <para>A turn can hold several <c>assistant</c> entries: each text stands where the model wrote it among its calls. A turn
 /// stored by an older server has one, after the calls.</para>
 /// </summary>
@@ -848,6 +851,15 @@ public record SessionEntryItem(
     /// when its approval is asked for), and a text when the call after it is recorded or the turn ends.
     /// </summary>
     public DateTimeOffset? RecordedAt { get; init; }
+
+    /// <summary>On <c>user</c> and <c>accepted</c>: the <see cref="UserMessageRequest.Id"/> of the message; null when it had none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Id { get; init; }
+
+    /// <summary>On <c>accepted</c>: whether the message's turn has begun. A turn that was refused before it reached the model has
+    /// begun and has no <c>user</c> entry.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Started { get; init; }
 }
 
 /// <summary>The values of <see cref="SessionEntryItem.Outcome"/>.</summary>

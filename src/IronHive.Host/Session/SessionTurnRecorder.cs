@@ -23,7 +23,7 @@ namespace IronHive.Host.Session;
 /// As the <see cref="HitlBridge.AwaitingLog"/> it also writes each MCP call released while its server's question was
 /// unanswered (<see cref="AwaitingInputEntry"/>) and closes it with an <see cref="ApprovalClosedEntry"/> when settled.
 /// </remarks>
-public sealed class SessionTurnRecorder : ITurnRecorder, IApprovalWaitLog, IAwaitingInputLog
+public sealed class SessionTurnRecorder : ITurnRecorder, IApprovalWaitLog, IAwaitingInputLog, IUserMessageLog
 {
     /// <summary>
     /// Appended to the assistant text of a turn that did not finish.
@@ -56,6 +56,30 @@ public sealed class SessionTurnRecorder : ITurnRecorder, IApprovalWaitLog, IAwai
     public Session Session { get; }
 
     /// <summary>
+    /// The client's id of the message whose turn is recorded next: it is written with that turn's user message, once. The host
+    /// sets it before the turn; null when the message has none.
+    /// </summary>
+    public string? MessageId { get; set; }
+
+    /// <inheritdoc />
+    public Task AcceptedAsync(string id, string content, DateTimeOffset acceptedAt, CancellationToken cancellationToken) =>
+        _sessions.SaveMessageAcceptedAsync(
+            Session, new MessageAcceptedEntry { Timestamp = acceptedAt, Id = id, Content = content }, cancellationToken);
+
+    /// <inheritdoc />
+    public Task StartedAsync(string id, CancellationToken cancellationToken) =>
+        _sessions.SaveMessageStartedAsync(Session, id, cancellationToken);
+
+    private Task WriteUserMessageAsync(string userPrompt, CancellationToken cancellationToken)
+    {
+        var id = MessageId;
+        MessageId = null;
+        return id is null
+            ? _sessions.SaveUserMessageAsync(Session, userPrompt, cancellationToken)
+            : _sessions.SaveUserMessageAsync(Session, userPrompt, id, cancellationToken);
+    }
+
+    /// <summary>
     /// Passes a streaming turn through unchanged while writing it to the session.
     /// </summary>
     /// <param name="userPrompt">The message the turn answers, as the model received it.</param>
@@ -69,7 +93,7 @@ public sealed class SessionTurnRecorder : ITurnRecorder, IApprovalWaitLog, IAwai
         ArgumentException.ThrowIfNullOrWhiteSpace(userPrompt);
         ArgumentNullException.ThrowIfNull(chunks);
 
-        await _sessions.SaveUserMessageAsync(Session, userPrompt, cancellationToken);
+        await WriteUserMessageAsync(userPrompt, cancellationToken);
         await foreach (var chunk in RecordTurnAsync(chunks, cancellationToken))
         {
             yield return chunk;
@@ -100,7 +124,7 @@ public sealed class SessionTurnRecorder : ITurnRecorder, IApprovalWaitLog, IAwai
         ArgumentException.ThrowIfNullOrWhiteSpace(userPrompt);
         ArgumentNullException.ThrowIfNull(response);
 
-        await _sessions.SaveUserMessageAsync(Session, userPrompt, cancellationToken);
+        await WriteUserMessageAsync(userPrompt, cancellationToken);
         foreach (var call in response.ToolCalls)
         {
             await WriteToolCallAsync(call, cancellationToken);
