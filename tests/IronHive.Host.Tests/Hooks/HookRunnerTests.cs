@@ -124,10 +124,14 @@ public sealed class HookRunnerTests : IDisposable
     [Fact]
     public async Task TheLimit_IsForTheHook_NotForWhatItLeftRunning()
     {
-        // The hook ends in time; what it started holds its output open past the limit.
-        var hooks = _folder.Runner(HookEvent.PreToolUse, "sleep 1; sleep 6 & echo no >&2; exit 2", fields: "\"timeout\": 2.5");
+        // The hook ends a second before the limit, however long its shell took to start; what it started holds its output open past it.
+        var hooks = _folder.Runner(
+            HookEvent.PreToolUse, "while [ ! -f go ]; do sleep 0.1; done; sleep 10 & echo no >&2; exit 2", fields: "\"timeout\": 7");
+        var verdict = At(hooks, HookEvent.PreToolUse, null, "ReadFile");
+        await Task.Delay(TimeSpan.FromSeconds(6), Ct);
+        await File.WriteAllTextAsync(_folder.File("go"), string.Empty, Ct);
 
-        (await At(hooks, HookEvent.PreToolUse, null, "ReadFile")).Block.Should().Be("no");
+        (await verdict).Block.Should().Be("no");
     }
 
     [Fact]
