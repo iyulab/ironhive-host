@@ -16,7 +16,7 @@ namespace IronHive.Cli.Commands;
 /// output or time limit, or a guard), 3 content filter, 130 cancelled by the caller.
 /// </summary>
 internal sealed class OneShotRunner(
-    IAgentLoopFactory factory,
+    IHostAgentLoopFactory factory,
     ISessionManager? sessions,
     IModeManager? modes,
     IronHiveConfig? config,
@@ -60,10 +60,12 @@ internal sealed class OneShotRunner(
                 : await AgentRunSetup.FindSessionAsync(settings, sessions, projectPath, stderr.WriteLineAsync, linked.Token);
 
             // Before a session is created or forked, so a start that fails leaves none behind.
-            loop = await factory.CreateAsync(new AgentLoopFactoryOptions { Provider = settings.Provider, Model = settings.Model }, linked.Token);
+            await AgentRunSetup.NoticeUnusedProvidersAsync(settings.Provider, config, stderr.WriteLineAsync);
+            var created = await factory.CreateWithPipelineAsync(new AgentLoopFactoryOptions { Provider = settings.Provider, Model = settings.Model }, linked.Token);
+            loop = created.Loop;
 
             await AgentRunSetup.EnterModeAsync(settings, modes, stderr.WriteLineAsync);
-            var session = sessions is null ? null : await OpenSessionAsync(found, settings, sessions, projectPath, loop, stderr, linked.Token);
+            var session = sessions is null ? null : await OpenSessionAsync(found, settings, sessions, projectPath, created, stderr, linked.Token);
 
             await output.StartAsync(session?.Id);
 
@@ -129,11 +131,11 @@ internal sealed class OneShotRunner(
 
     // A run that names no session does not depend on one: where the session folder cannot be written it goes on unrecorded.
     private static async Task<Session?> OpenSessionAsync(
-        Session? found, OneShotSettings settings, ISessionManager sessions, string projectPath, IAgentLoop loop, TextWriter stderr, CancellationToken cancellationToken)
+        Session? found, OneShotSettings settings, ISessionManager sessions, string projectPath, CreatedAgentLoop created, TextWriter stderr, CancellationToken cancellationToken)
     {
         try
         {
-            return await AgentRunSetup.OpenSessionAsync(found, settings, sessions, projectPath, loop, stderr.WriteLineAsync, cancellationToken);
+            return await AgentRunSetup.OpenSessionAsync(found, settings, sessions, projectPath, created, stderr.WriteLineAsync, cancellationToken);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && found is null && settings.SessionId is null)
         {

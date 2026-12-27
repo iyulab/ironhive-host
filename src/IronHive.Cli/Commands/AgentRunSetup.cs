@@ -1,5 +1,6 @@
 using IronHive.Agent.Loop;
 using IronHive.Agent.Mode;
+using IronHive.Cli.Infrastructure;
 using IronHive.Host.Config;
 using IronHive.Host.Session;
 
@@ -58,14 +59,14 @@ internal static class AgentRunSetup
 
     /// <summary>
     /// The session the turns are written to: <paramref name="found"/> (or its fork) with its history given to
-    /// <paramref name="loop"/>, or a new one.
+    /// the loop of <paramref name="created"/>, or a new one.
     /// </summary>
     public static async Task<Session> OpenSessionAsync(
-        Session? found, OneShotSettings settings, ISessionManager sessions, string projectPath, IAgentLoop loop, Func<string, Task> notice, CancellationToken cancellationToken)
+        Session? found, OneShotSettings settings, ISessionManager sessions, string projectPath, CreatedAgentLoop created, Func<string, Task> notice, CancellationToken cancellationToken)
     {
         if (found is null)
         {
-            var model = settings.Model ?? "default";
+            var model = ModelOf(created);
             return settings.SessionId is { } named
                 ? await sessions.OpenSessionAsync(named, projectPath, model, cancellationToken)
                 : await sessions.CreateSessionAsync(projectPath, model, cancellationToken: cancellationToken);
@@ -86,11 +87,30 @@ internal static class AgentRunSetup
             await sessions.RestoreContextAsync(session, cancellationToken: cancellationToken), skipCallIds: []);
         if (history.Count > 0)
         {
-            await loop.InitializeHistoryAsync(history, cancellationToken);
+            await created.Loop.InitializeHistoryAsync(history, cancellationToken);
             await notice($"Restored {history.Count} messages from session history.");
         }
 
         return session;
+    }
+
+    /// <summary>The model a session is recorded with: the one its loop calls, or <c>default</c> when nobody knows its name.</summary>
+    public static string ModelOf(CreatedAgentLoop created) => string.IsNullOrEmpty(created.ModelId) ? "default" : created.ModelId;
+
+    /// <summary>
+    /// Says which provider was started and left incomplete when the run is about to fall back to local inference because of it.
+    /// </summary>
+    public static async Task NoticeUnusedProvidersAsync(string? provider, IronHiveConfig? config, Func<string, Task> notice)
+    {
+        if (config is null || !string.IsNullOrWhiteSpace(provider) || ProviderBlocks.Configured(config).Any())
+        {
+            return;
+        }
+
+        foreach (var (_, message) in ProviderBlocks.Incomplete(config))
+        {
+            await notice(message);
+        }
     }
 
     /// <summary>Planning (read-only) under <c>--plan</c> or <c>--dry-run</c>, otherwise working.</summary>

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using IronHive.Agent.Providers;
 using IronHive.Host.Config;
 using IronHive.Host.Tools;
+using LMSupply;
 using LMSupply.Generator;
 using LMSupply.Generator.Abstractions;
 using Microsoft.Extensions.AI;
@@ -17,14 +18,20 @@ public sealed class LMSupplyChatClientProvider : IChatClientProvider, IDisposabl
 {
     private readonly LMSupplyConfig _config;
     private readonly ILogger<LMSupplyChatClientProvider>? _logger;
+    private readonly IProgress<DownloadProgress>? _progress;
     private readonly ConcurrentDictionary<string, (IGeneratorModel generator, IChatClient client)> _clientCache = new();
     private readonly SemaphoreSlim _initLock = new(1, 1);
     private string? _defaultModel;
     private volatile bool _initialized;
     private bool _disposed;
 
-    public LMSupplyChatClientProvider(LMSupplyConfig config, ILogger<LMSupplyChatClientProvider>? logger = null)
+    /// <param name="config">The local inference settings.</param>
+    /// <param name="logger">Receives failed health checks.</param>
+    /// <param name="progress">Told what a load is doing. The first load of a model downloads it, which takes minutes.</param>
+    public LMSupplyChatClientProvider(
+        LMSupplyConfig config, ILogger<LMSupplyChatClientProvider>? logger = null, IProgress<DownloadProgress>? progress = null)
     {
+        _progress = progress;
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _logger = logger;
     }
@@ -186,7 +193,30 @@ public sealed class LMSupplyChatClientProvider : IChatClientProvider, IDisposabl
         }
     }
 
-    private static Task<IGeneratorModel> BuildGeneratorAsync(
+    /// <summary>
+    /// The bytes the first use of the configured model would download: the model and the runtime it runs on. Zero when both are
+    /// here; <see langword="null"/> when the size cannot be told (offline).
+    /// </summary>
+    public async Task<long?> GetRemainingDownloadAsync(CancellationToken cancellationToken = default)
+    {
+        var artifacts = new GeneratorArtifacts(new GeneratorOptions { MaxContextLength = GetEffectiveMaxContextLength() });
+        try
+        {
+            if (await artifacts.IsAvailableOfflineAsync(_config.GeneratorModel, cancellationToken))
+            {
+                return 0;
+            }
+
+            var remaining = await artifacts.GetRemainingDownloadAsync(_config.GeneratorModel, cancellationToken);
+            return remaining.RuntimeBytes is { } runtime && remaining.ModelBytes + runtime > 0 ? remaining.ModelBytes + runtime : null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
+    private Task<IGeneratorModel> BuildGeneratorAsync(
         string modelId,
         int maxContextLength,
         CancellationToken cancellationToken)
@@ -197,7 +227,7 @@ public sealed class LMSupplyChatClientProvider : IChatClientProvider, IDisposabl
         // previous TextGeneratorBuilder.With* path always landed on the ONNX factory,
         // failing every GGUF alias including the default "gguf:default".
         var options = new GeneratorOptions { MaxContextLength = maxContextLength };
-        return LocalGenerator.LoadAsync(modelId, options, progress: null, cancellationToken);
+        return LocalGenerator.LoadAsync(modelId, options, _progress, cancellationToken);
     }
 
     /// <inheritdoc />

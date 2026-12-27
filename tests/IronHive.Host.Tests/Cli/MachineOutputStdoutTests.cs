@@ -6,6 +6,7 @@ using IronHive.Agent.Loop;
 using IronHive.Agent.Mode;
 using IronHive.Cli.Commands;
 using IronHive.Cli.Infrastructure;
+using IronHive.Host.Config;
 using IronHive.Host.Session;
 using IronHive.Host.Tests.Config;
 using Microsoft.Extensions.AI;
@@ -71,6 +72,35 @@ public sealed class MachineOutputStdoutTests : IDisposable
         JsonElement.Parse(lines[0]).GetProperty("type").GetString().Should().Be("start");
         second.Err.Should().Contain(fork ? "Forked session" : "Resuming session").And.Contain("Restored");
         (await sessions.LoadSessionAsync(id, cancellationToken: Ct)).Should().NotBeNull();
+    }
+
+    // A key without a model leaves the run on the next provider or on local inference: stderr says so, stdout stays the record.
+    [Theory]
+    [InlineData("-p")]
+    [InlineData("run")]
+    public async Task AKeyWithoutAModel_IsNamedOnStderrOnly(string form)
+    {
+        var (app, _) = Assemble();
+        app.AddSingleton(new IronHiveConfig { OpenAI = { ApiKey = "k" } });
+
+        var run = await RunAsync(app, [form, "hi", "--output", "jsonl"]);
+
+        run.Exit.Should().Be(0);
+        run.Err.Should().Contain("openai has an API key but is not used: set openai.model (OPENAI_MODEL).");
+        run.Out.Should().NotContain("not used");
+    }
+
+    [Theory]
+    [InlineData(null, "the-default-model")]
+    [InlineData("m-1", "m-1")]
+    public async Task ASession_IsRecordedWithTheModelItsLoopCalls(string? asked, string recorded)
+    {
+        var (app, sessions) = Assemble();
+
+        var run = await RunAsync(app, asked is null ? ["-p", "hi", "--output", "jsonl"] : ["-p", "hi", "-m", asked, "--output", "jsonl"]);
+
+        var id = JsonElement.Parse(run.Out.Split('\n')[0]).GetProperty("session_id").GetString()!;
+        (await sessions.LoadSessionAsync(id, cancellationToken: Ct))!.Model.Should().Be(recorded);
     }
 
     // The rule is the same in text: stdout is the answer, so a script can capture it; notices are on stderr.
@@ -520,8 +550,8 @@ public sealed class MachineOutputStdoutTests : IDisposable
         public Task<IAgentLoop> CreateAsync(AgentLoopFactoryOptions options, CancellationToken cancellationToken = default)
             => inner.CreateAsync(options, cancellationToken);
 
-        public Task<CreatedAgentLoop> CreateWithPipelineAsync(AgentLoopFactoryOptions options, CancellationToken cancellationToken = default)
-            => throw new NotSupportedException();
+        public async Task<CreatedAgentLoop> CreateWithPipelineAsync(AgentLoopFactoryOptions options, CancellationToken cancellationToken = default)
+            => new(await inner.CreateAsync(options, cancellationToken)) { ModelId = options.Model ?? "the-default-model" };
     }
 
     // One text piece; a turn that does not complete also made a call that failed.

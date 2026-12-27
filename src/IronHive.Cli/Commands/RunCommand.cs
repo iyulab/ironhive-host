@@ -139,6 +139,7 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
                 throw new InvalidOperationException(unconfigured);
             }
 
+            await AgentRunSetup.NoticeUnusedProvidersAsync(settings.Provider, _config, Console.Error.WriteLineAsync);
             created = await _factory.CreateWithPipelineAsync(new AgentLoopFactoryOptions
             {
                 Provider = settings.Provider,
@@ -167,7 +168,7 @@ public class RunCommand : AsyncCommand<RunCommand.Settings>
             if (_sessionManager is not null)
             {
                 var session = await _sessionManager.OpenSessionAsync(
-                    sessionId, Directory.GetCurrentDirectory(), settings.Model ?? "default", ct);
+                    sessionId, Directory.GetCurrentDirectory(), AgentRunSetup.ModelOf(created), ct);
                 var history = await _sessionManager.RestoreContextAsync(session, ct);
                 var waits = _hitlBridge is not null ? await _sessionManager.GetPendingApprovalsAsync(session, ct) : [];
                 var waitingInputs = _hitlBridge is not null ? await _sessionManager.GetPendingAwaitingInputsAsync(session, ct) : [];

@@ -155,12 +155,15 @@ it in-process through [LMSupply](https://github.com/iyulab/lm-supply) — no key
 
 ```bash
 ironhive -p "Summarize this directory"   # works with an empty config
-ironhive doctor                          # shows which providers are configured and reachable
+ironhive doctor                          # says what a run would use, and whether it works
 ```
 
 `doctor` reports `Using local inference only (lmsupply)` on such a setup and suggests a remote
 provider only as a performance option — that is the expected state, not a warning to fix. The first
-run is slower (model download + load); later runs start from the cache.
+run downloads the model and its runtime — with the default model a few GB, so minutes — and says on stderr what it is
+downloading and how far it is; later runs start from the cache. Until then `doctor` warns `not downloaded and not tested`, with
+the size; once the files are here it loads the model and reports the reason if that fails. On a minimal Linux image the runtime
+needs the OpenMP library (`apt-get install libgomp1` on Debian and Ubuntu).
 
 ### JSON Output Schema
 
@@ -399,6 +402,7 @@ export GPUSTACK_MODEL=gpt-4o-mini
 
 # Or OpenAI
 export OPENAI_API_KEY=sk-xxx
+export OPENAI_MODEL=gpt-6-astra   # needed too: a key without a model is not used, and `ironhive` says so
 
 # Or any OpenAI-compatible Chat Completions server (a model gateway, vLLM, llama-server) — the key is optional
 export OPENAI_COMPATIBLE_ENDPOINT=http://gateway:8000/v1

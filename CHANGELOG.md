@@ -33,6 +33,13 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
   say it: they were two messages before. Migration: read `Contents` of an assistant message, and do not count messages.
 
 ### Fixed
+- **Breaking (observed): `ironhive doctor` no longer calls local inference reachable without trying it, and exits 1 when it does not load.** When a run would use local inference, it warns while the model is not
+  downloaded (with the size), and loads the model once it is; a runtime that does not start is an error with its reason. An endpoint whose model list does not
+  answer now counts as a warning in the summary, so `All checks passed!` is not printed beside it.
+- **A provider key without a model is named instead of silently ignored**: `openai has an API key but is not used: set openai.model (OPENAI_MODEL).`, in
+  `doctor` and, when no other provider is complete, on the stderr of a run.
+- **The first run with a local model says on stderr what it downloads and how far it is.** It was silent for minutes. stdout is unchanged.
+- **`ironhive sessions` shows the model a session used** also when `-m` was not given; it showed `default`.
 - **Reading a session while its turn runs no longer makes a write fail on Windows.** `read_session` and the turn opened the same file at the same moment, and the entry being
   written was lost with an `IOException`.
 - **Ctrl+C in the interactive session stops the answer being written and keeps the session.** It said «Ready for next input» and ended the session. At the

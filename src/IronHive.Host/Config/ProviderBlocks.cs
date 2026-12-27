@@ -86,6 +86,53 @@ internal static class ProviderBlocks
         return problems;
     }
 
+    /// <summary>
+    /// The named blocks that were started and are not complete, each with a sentence that names what is missing: a key without a
+    /// model (<c>OPENAI_API_KEY</c> alone), an endpoint without one. Such a block is not registered, so without this the
+    /// next provider - or local inference - takes its place and nobody says why.
+    /// </summary>
+    public static IReadOnlyList<(string Name, string Message)> Incomplete(IronHiveConfig config)
+    {
+        var withKey = ProviderKeySource.Blocks(config)
+            .Where(b => ProviderKeySource.HasKey(b.ApiKey, b.Source))
+            .Select(b => b.Section)
+            .ToHashSet(StringComparer.Ordinal);
+        var found = new List<(string, string)>();
+        foreach (var block in All.Where(p => !p.IsConfigured(config)))
+        {
+            var (endpoint, needsEndpoint, variables) = block.Name switch
+            {
+                "gpustack" => (config.GpuStack.Endpoint, true, "GPUSTACK"),
+                "openaiCompatible" => (config.OpenAICompatible.Endpoint, true, "OPENAI_COMPATIBLE"),
+                "openai" => (null, false, "OPENAI"),
+                "anthropic" => (null, false, "ANTHROPIC"),
+                "google" => (null, false, "GOOGLEAI"),
+                "xai" => (config.Xai.Endpoint, true, "XAI"),
+                _ => (null, false, null),
+            };
+            var hasKey = withKey.Contains(block.Section);
+            if (variables is null || !(hasKey || (block.Name == "openaiCompatible" && !string.IsNullOrEmpty(endpoint))))
+            {
+                continue; // the local servers have no key and are switched on by name; the others are not started
+            }
+
+            var missing = new List<string>();
+            if (needsEndpoint && string.IsNullOrEmpty(endpoint))
+            {
+                missing.Add($"{block.Section}.endpoint ({variables}_ENDPOINT)");
+            }
+
+            if (string.IsNullOrEmpty(block.Model(config)))
+            {
+                missing.Add($"{block.Section}.model ({variables}_MODEL)");
+            }
+
+            found.Add((block.Name, $"{block.Name} has {(hasKey ? "an API key" : "an endpoint")} but is not used: set {string.Join(" and ", missing)}."));
+        }
+
+        return found;
+    }
+
     /// <summary>The block a name or alias names, or <c>null</c>.</summary>
     public static ProviderBlock? Find(string name) => All.FirstOrDefault(p =>
         string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)

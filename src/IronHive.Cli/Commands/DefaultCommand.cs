@@ -17,7 +17,7 @@ namespace IronHive.Cli.Commands;
 /// </summary>
 public class DefaultCommand : AsyncCommand<DefaultCommand.Settings>
 {
-    private readonly IAgentLoopFactory _factory;
+    private readonly IHostAgentLoopFactory _factory;
     private readonly IUsageTracker _usageTracker;
     private readonly IModeManager _modeManager;
     private readonly IUpdateService _updateService;
@@ -37,7 +37,7 @@ public class DefaultCommand : AsyncCommand<DefaultCommand.Settings>
     private IAnsiConsole _notices = AnsiConsole.Console;
 
     public DefaultCommand(
-        IAgentLoopFactory factory,
+        IHostAgentLoopFactory factory,
         IUsageTracker usageTracker,
         IModeManager modeManager,
         IUpdateService updateService,
@@ -116,14 +116,15 @@ public class DefaultCommand : AsyncCommand<DefaultCommand.Settings>
 
         var projectPath = Directory.GetCurrentDirectory();
         Session? found;
-        IAgentLoop agentLoop;
+        CreatedAgentLoop created;
         try
         {
             AgentRunSetup.ApplyLimits(settings, _config);
             found = await AgentRunSetup.FindSessionAsync(settings, _sessionManager, projectPath, Notice, cancellationToken);
 
             // Before a session is created or forked, so a start that fails leaves none behind.
-            agentLoop = await _factory.CreateAsync(new AgentLoopFactoryOptions
+            await AgentRunSetup.NoticeUnusedProvidersAsync(settings.Provider, _config, Notice);
+            created = await _factory.CreateWithPipelineAsync(new AgentLoopFactoryOptions
             {
                 Provider = settings.Provider,
                 Model = settings.Model
@@ -136,9 +137,10 @@ public class DefaultCommand : AsyncCommand<DefaultCommand.Settings>
             return RunOutcome.Error;
         }
 
+        var agentLoop = created.Loop;
         try
         {
-            var session = await AgentRunSetup.OpenSessionAsync(found, settings, _sessionManager, projectPath, agentLoop, Notice, cancellationToken);
+            var session = await AgentRunSetup.OpenSessionAsync(found, settings, _sessionManager, projectPath, created, Notice, cancellationToken);
 
             // Every turn of this run is written to the session, so --continue / --resume pick up where it stopped
             _recorder = new SessionTurnRecorder(_sessionManager, session);

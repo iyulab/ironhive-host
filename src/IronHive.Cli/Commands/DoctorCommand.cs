@@ -6,6 +6,7 @@ using IronHive.Cli.Infrastructure;
 using IronHive.Cli.Plugins;
 using IronHive.Cli.Services;
 using IronHive.Host.Config;
+using IronHive.Host.Providers;
 using Spectre.Console;
 using Spectre.Console.Cli;
 
@@ -21,10 +22,12 @@ public class DoctorCommand : AsyncCommand<DoctorCommand.Settings>
     private readonly IChatClientFactory _clientFactory;
     private readonly WorkspaceConfigPolicy _workspace;
     private readonly ProviderStartup? _startup;
+    private readonly LMSupplyChatClientProvider? _local;
 
     public DoctorCommand(IronHiveConfig config, ConfigurationManager configManager, IChatClientFactory clientFactory,
-        WorkspaceConfigPolicy? workspace = null, ProviderStartup? startup = null)
+        WorkspaceConfigPolicy? workspace = null, ProviderStartup? startup = null, LMSupplyChatClientProvider? local = null)
     {
+        _local = local;
         _startup = startup;
         _config = config;
         _configManager = configManager;
@@ -67,7 +70,9 @@ public class DoctorCommand : AsyncCommand<DoctorCommand.Settings>
         // 3. Check connectivity
         AnsiConsole.WriteLine();
         AnsiConsole.MarkupLine("[bold]Connectivity[/]");
-        hasErrors |= !await CheckConnectivityAsync(recommendations, settings.Verbose, cancellationToken);
+        var (connectivityErrors, connectivityWarnings) = await CheckConnectivityAsync(recommendations, settings.Verbose, cancellationToken);
+        hasErrors |= connectivityErrors;
+        hasWarnings |= connectivityWarnings;
 
         // 4. Check skills (only when `skills.roots` names a directory - nothing to say otherwise)
         if (_config.Skills.Roots.Count > 0)
@@ -200,6 +205,13 @@ public class DoctorCommand : AsyncCommand<DoctorCommand.Settings>
             }
         }
 
+        // A key without a model is not in use, and nothing else says so: the run goes to the next provider or to local inference.
+        foreach (var (_, message) in providerProblems.Count > 0 ? [] : ProviderBlocks.Incomplete(_config))
+        {
+            hasWarnings = true;
+            PrintCheck(false, message, isWarning: true);
+        }
+
         if (providerProblems.Count > 0)
         {
             // What is in use cannot be concluded from a configuration that is refused as it stands.
@@ -209,7 +221,7 @@ public class DoctorCommand : AsyncCommand<DoctorCommand.Settings>
         {
             hasErrors = true;
             PrintCheck(false, "No provider configured");
-            recommendations.Add("Configure a provider: ironhive set openai.apiKey <your-key>");
+            recommendations.Add("Configure a provider: ironhive set openai.apiKey <your-key>, then ironhive set openai.model <model>");
         }
         else if (configuredCount == 1 && _config.LMSupply.Enabled && !HasAnyRemoteProvider())
         {
@@ -255,16 +267,18 @@ public class DoctorCommand : AsyncCommand<DoctorCommand.Settings>
 
     private bool HasModelSpecified() => ProviderBlocks.Configured(_config).All(p => !string.IsNullOrEmpty(p.Model(_config)));
 
-    private async Task<bool> CheckConnectivityAsync(List<string> recommendations, bool verbose, CancellationToken cancellationToken)
+    private async Task<(bool HasErrors, bool HasWarnings)> CheckConnectivityAsync(List<string> recommendations, bool verbose, CancellationToken cancellationToken)
     {
-        var allOk = true;
+        var hasErrors = false;
+        var hasWarnings = false;
         // A provider that cannot be built is reported above; asking it for models would only read as an empty list.
-        var availableProviders = _clientFactory.AvailableProviders.Where(name => _startup?.Unusable.Contains(name) != true).ToList();
+        var availableProviders = _clientFactory.AvailableProviders.Where(name => _startup?.Unusable.Contains(name) != true && (_local is null || name is not ("lmsupply" or "local"))).ToList();
+        var checkLocal = _local is { IsAvailable: true } && ProviderBlocks.Problems(_config).Count == 0;
 
-        if (availableProviders.Count == 0)
+        if (availableProviders.Count == 0 && !checkLocal)
         {
             PrintCheck(false, "No providers available for connectivity test", isWarning: true);
-            return true; // Not a fatal error if no providers
+            return (false, false); // Not a fatal error if no providers
         }
 
         foreach (var providerName in availableProviders.Take(3)) // Test first 3
@@ -277,6 +291,7 @@ public class DoctorCommand : AsyncCommand<DoctorCommand.Settings>
                 if (models.Count > 0 && models.All(m => m.Source == IronHive.Agent.Providers.ModelSource.Static))
                 {
                     PrintCheck(false, $"{providerName} - model list unavailable (endpoint unreachable, or it serves no /models)", isWarning: true);
+                    hasWarnings = true;
                     recommendations.Add($"Check {providerName} endpoint and API key");
                 }
                 else if (models.Count > 0)
@@ -290,7 +305,7 @@ public class DoctorCommand : AsyncCommand<DoctorCommand.Settings>
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
-                allOk = false;
+                hasErrors = true;
                 PrintCheck(false, $"{providerName} - unreachable");
                 if (verbose)
                 {
@@ -300,7 +315,21 @@ public class DoctorCommand : AsyncCommand<DoctorCommand.Settings>
             }
         }
 
-        return allOk;
+        if (checkLocal)
+        {
+            // Loaded only when it is what a run would use: that is the one way to know that it answers, and it takes seconds.
+            var result = await LocalInferenceCheck.RunAsync(
+                _local!.GetRemainingDownloadAsync, HasAnyRemoteProvider() ? null : ct => _local!.GetChatClientAsync(cancellationToken: ct), cancellationToken);
+            hasErrors |= result.Failed;
+            hasWarnings |= result.IsWarning;
+            PrintCheck(!result.Failed && !result.IsWarning, $"lmsupply - {result.Text}", result.IsWarning);
+            if (result.Recommendation is not null)
+            {
+                recommendations.Add(result.Recommendation);
+            }
+        }
+
+        return (hasErrors, hasWarnings);
     }
 
     private bool CheckEnvironment(List<string> recommendations, bool verbose)

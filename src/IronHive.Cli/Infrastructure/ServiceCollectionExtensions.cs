@@ -780,7 +780,8 @@ public static class ServiceCollectionExtensions
         // generatorModel a user set was never read and every local run loaded the class default.
         var lmSupplyConfig = SelectableLMSupplyConfig(config.LMSupply);
         services.AddSingleton<LMSupplyChatClientProvider>(sp =>
-            new LMSupplyChatClientProvider(lmSupplyConfig, sp.GetService<ILogger<LMSupplyChatClientProvider>>()));
+            new LMSupplyChatClientProvider(
+                lmSupplyConfig, sp.GetService<ILogger<LMSupplyChatClientProvider>>(), new LocalModelProgress(Console.Error)));
 
         // Register primary IChatClientProvider
         services.AddSingleton<IChatClientProvider>(sp =>

@@ -82,7 +82,7 @@ public sealed class RunCommandOutcomeTests
     {
         var loop = Substitute.For<IAgentLoop>();
         var factory = Substitute.For<IHostAgentLoopFactory>();
-        factory.CreateAsync(Arg.Any<AgentLoopFactoryOptions>(), Arg.Any<CancellationToken>()).Returns(loop);
+        factory.CreateWithPipelineAsync(Arg.Any<AgentLoopFactoryOptions>(), Arg.Any<CancellationToken>()).Returns(new CreatedAgentLoop(loop));
         var config = new IronHiveConfig();
         return (new RunCommand(factory, config: config), loop, config);
     }
@@ -301,7 +301,7 @@ public sealed class RunCommandOutcomeTests
     public async Task AProviderThatCannotBeCreated_IsAJsonError_WithExitCode1()
     {
         var factory = Substitute.For<IHostAgentLoopFactory>();
-        factory.CreateAsync(Arg.Any<AgentLoopFactoryOptions>(), Arg.Any<CancellationToken>())
+        factory.CreateWithPipelineAsync(Arg.Any<AgentLoopFactoryOptions>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new InvalidOperationException("No provider configured."));
         var command = new RunCommand(factory);
 
@@ -450,7 +450,7 @@ public sealed class RunCommandOutcomeTests
         using var folder = new Hooks.HookFolder();
         var loop = Substitute.For<IAgentLoop>();
         var factory = Substitute.For<IHostAgentLoopFactory>();
-        factory.CreateAsync(Arg.Any<AgentLoopFactoryOptions>(), Arg.Any<CancellationToken>()).Returns(loop);
+        factory.CreateWithPipelineAsync(Arg.Any<AgentLoopFactoryOptions>(), Arg.Any<CancellationToken>()).Returns(new CreatedAgentLoop(loop));
         var command = new RunCommand(factory, config: new IronHiveConfig(),
             hooks: folder.Runner(IronHive.Cli.Hooks.HookEvent.UserPromptSubmit, "echo 'no tasks today' >&2; exit 2"));
 
@@ -469,7 +469,7 @@ public sealed class RunCommandOutcomeTests
         loop.RunStreamingAsync(Arg.Any<string>(), Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>())
             .Returns(_ => Replay([Final(TurnStopReason.Completed, Call(true))], Ct));
         var factory = Substitute.For<IHostAgentLoopFactory>();
-        factory.CreateAsync(Arg.Any<AgentLoopFactoryOptions>(), Arg.Any<CancellationToken>()).Returns(loop);
+        factory.CreateWithPipelineAsync(Arg.Any<AgentLoopFactoryOptions>(), Arg.Any<CancellationToken>()).Returns(new CreatedAgentLoop(loop));
         var command = new RunCommand(factory, config: new IronHiveConfig(), hooks: folder.Runner(
             IronHive.Cli.Hooks.HookEvent.Stop, "grep -q '\"stop_hook_active\":true' && exit 0; echo 'run the tests' >&2; exit 2"));
 

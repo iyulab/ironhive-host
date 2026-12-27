@@ -104,7 +104,26 @@ public sealed class ProviderStartupProgramTests : IDisposable
     [Fact]
     public async Task Doctor_UnderARefusedConfiguration_DoesNotConcludeThatLocalInferenceIsInUse()
     {
-        var services = Assemble(IncompleteEntry);
+        var (exit, text) = await DoctorAsync(Assemble(IncompleteEntry));
+
+        exit.Should().Be(1);
+        text.Should().Contain("providers[0] needs id, baseUrl and model");
+        text.Should().NotContain("Using local inference only").And.NotContain("No provider configured").And.NotContain("openai.apiKey");
+    }
+
+    // A key alone is not a provider in use; the doctor names the provider and what it lacks.
+    [Fact]
+    public async Task Doctor_NamesTheProviderWhoseKeyIsSetWithoutAModel()
+    {
+        using var env = new ScopedEnv(("OPENAI_API_KEY", "k"), ("LMSUPPLY_ENABLED", "false"));
+
+        var (_, text) = await DoctorAsync(Assemble("{}\n"));
+
+        text.Should().Contain("openai has an API key but is not used").And.Contain("OPENAI_MODEL").And.NotContain("All checks passed");
+    }
+
+    private static async Task<(int Exit, string Text)> DoctorAsync(ServiceCollection services)
+    {
         var app = new CommandApp<DefaultCommand>(new TypeRegistrar(services));
         app.Configure(c => c.AddCommand<DoctorCommand>("doctor"));
         var console = AnsiConsole.Console;
@@ -117,17 +136,14 @@ public sealed class ProviderStartupProgramTests : IDisposable
                 Enrichment = new ProfileEnrichment { UseDefaultEnrichers = false },
                 Out = new AnsiConsoleOutput(written),
             });
+            AnsiConsole.Profile.Width = 1000;
 
-            (await app.RunAsync(["doctor"], Ct)).Should().Be(1);
+            return (await app.RunAsync(["doctor"], Ct), written.ToString());
         }
         finally
         {
             AnsiConsole.Console = console;
         }
-
-        var text = written.ToString();
-        text.Should().Contain("providers[0] needs id, baseUrl and model");
-        text.Should().NotContain("Using local inference only").And.NotContain("No provider configured").And.NotContain("openai.apiKey");
     }
 
     // An empty list item, or `providers:` with nothing under it, is a problem to report - not a reason for no command to run.

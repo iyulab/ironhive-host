@@ -111,8 +111,8 @@ public sealed class InteractiveInterruptTests : IDisposable
         loop.History.Returns([]);
         loop.RunStreamingAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(call => Answer(call.Arg<string>(), onFirstAnswer, call.Arg<CancellationToken>()));
-        var factory = Substitute.For<IAgentLoopFactory>();
-        factory.CreateAsync(Arg.Any<AgentLoopFactoryOptions>(), Arg.Any<CancellationToken>()).Returns(loop);
+        var factory = Substitute.For<IHostAgentLoopFactory>();
+        factory.CreateWithPipelineAsync(Arg.Any<AgentLoopFactoryOptions>(), Arg.Any<CancellationToken>()).Returns(new CreatedAgentLoop(loop));
         var usage = Substitute.For<IUsageTracker>();
         usage.GetSessionUsage().Returns(new SessionUsage());
 
