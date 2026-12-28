@@ -66,6 +66,7 @@ public sealed class DeepResearchTool : IAsyncDisposable, IDisposable
             var services = new ServiceCollection();
             services.AddDeepResearch(chatClient, opts =>
             {
+                opts.PublicAddressesOnly = _config.PublicAddressesOnly;
                 if (!string.IsNullOrEmpty(_tavilyApiKey))
                 {
                     opts.SearchApiKeys["tavily"] = _tavilyApiKey;

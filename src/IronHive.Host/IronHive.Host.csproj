@@ -39,6 +39,7 @@
 
     <!-- WebLookup (web search + site exploration) -->
     <PackageReference Include="WebLookup" />
+    <PackageReference Include="WebFlux" />
 
     <!-- DeepResearch (autonomous research agent) -->
     <PackageReference Include="IronHive.DeepResearch" />

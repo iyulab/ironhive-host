@@ -708,8 +708,8 @@ Every provider block the CLI wires (`gpuStack`, `openai`, `anthropic`, `googleai
 | `lmsupply` | lowercase (acronym) |
 | `permissions` | |
 | `compaction` | |
-| `webSearch` | camelCase |
-| `deepResearch` | camelCase |
+| `webSearch` | camelCase; `publicAddressesOnly` (default on) — site exploration refuses a loopback, private or cloud-metadata address, also after a redirect, and uses no proxy; set `false` behind a proxy or for an intranet site |
+| `deepResearch` | camelCase; `publicAddressesOnly` (default on) — the same rule for the pages research reads |
 | `chatBehavior` | camelCase — CLI / `run --server` loops only |
 | `update` | `check` (default true) — the background check for a newer release at the start of every run of the default command (interactive and `-p`); `false` contacts no release source. `IRONHIVE_UPDATE_CHECK=false` does the same and wins over the file. See **What the CLI contacts** |
 | `advisor` | `provider`, `model`, `maxCalls` (per session, default 5) — off until `model` is set; CLI / `run --server` loops only |

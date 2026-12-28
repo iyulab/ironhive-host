@@ -5,13 +5,25 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to 0.x pre-1.0 versioning (breaking changes are expected).
 
-## [Unreleased]
+## 0.105.0 — 2026-12-29
+
+### Security
+- **Breaking (observed): the model opens public internet addresses only, in site exploration and in deep research.** The model or a search result names the
+  address, and it could be a loopback, private or cloud-metadata one, directly, by a name that resolves to it or by a redirect. Nothing is sent to such an
+  address, and the model reads why. Migration: behind a proxy (these requests use none while the rule is on) or for an intranet, set
+  `webSearch.publicAddressesOnly: false` and `deepResearch.publicAddressesOnly: false`. An app that builds `WebSearchTool` itself gets the rule from
+  `WebSearchTool.CreatePublicSiteExplorer()`.
 
 ### Fixed
+- **Breaking (observed): deep research tries a page again that answered 5xx, 408 or 429 or did not connect**, up to three times within 30 seconds. The setting
+  existed and never reached the reader (`IronHive.DeepResearch` 0.105.0).
+- **Breaking (observed): a tool call cut off at the output limit counts as refused**, in `refused_tool_calls`, not as failed. Migration: none unless you count
+  failed calls.
 - **`ironhive models` shows the price that applies today.** A price change the vendor announced ahead kept showing the old price after its date:
   Gemini 4 Carbon and Argon since 2026-12-01, and the Gemini Flash models would have from 2027-01-01.
 
 ### Dependencies
+- `IronHive.Agent`, `IronHive.Agent.Ironbees`, `IronHive.DeepResearch` 0.104.0 -> 0.105.0. `WebFlux` 0.34.0, until now used through deep research only, is named directly.
 - Re-pinned sibling package(s) `LMSupply.Generator` 0.145.0 -> 0.146.0.
 
 ## 0.104.0 — 2026-12-28

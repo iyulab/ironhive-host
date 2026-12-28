@@ -446,6 +446,11 @@ public static class ServiceCollectionExtensions
             }
         });
 
+        if (config.WebSearch.PublicAddressesOnly)
+        {
+            services.AddSingleton(_ => WebSearchTool.CreatePublicSiteExplorer());
+        }
+
         // Register WebSearchTool
         services.AddSingleton(sp =>
         {

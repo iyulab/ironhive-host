@@ -1,6 +1,8 @@
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Globalization;
 using System.Text;
+using WebFlux.Services;
 using WebLookup;
 
 namespace IronHive.Host.Tools;
@@ -26,6 +28,22 @@ public sealed class WebSearchTool
         _siteExplorer = siteExplorer ?? throw new ArgumentNullException(nameof(siteExplorer));
         _defaultMaxResults = defaultMaxResults;
         _maxSitemapEntries = maxSitemapEntries;
+    }
+
+    /// <summary>
+    /// Creates a site explorer that opens public internet addresses only: the model names the site to explore, so a
+    /// loopback, private or link-local (cloud metadata) address is refused when the connection is made, also when a name
+    /// resolves to one or a site redirects to one. <see cref="ExploreSite"/> tells the model why. No proxy is used.
+    /// </summary>
+    public static SiteExplorer CreatePublicSiteExplorer()
+    {
+        var sockets = new SocketsHttpHandler();
+        PublicAddresses.Require(sockets);
+
+        // The explorer does not own the client; both live as long as the tool, which is as long as the process.
+        var client = new HttpClient(new RefusalHandler(sockets));
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("ironhive");
+        return new SiteExplorer(client);
     }
 
     /// <summary>
@@ -104,7 +122,14 @@ public sealed class WebSearchTool
 
         try
         {
+            var refused = RefusalHandler.Listen();
             var robots = await _siteExplorer.GetRobotsAsync(uri, cancellationToken);
+            if (!refused.IsEmpty)
+            {
+                // Without this the site would read as one whose robots.txt disallows everything.
+                throw new InvalidOperationException(
+                    "its address is not a public internet address, and only those are opened (webSearch.publicAddressesOnly).");
+            }
 
             var sb = new StringBuilder();
             sb.AppendLine(CultureInfo.InvariantCulture, $"Site exploration: {baseUrl}");
@@ -146,6 +171,13 @@ public sealed class WebSearchTool
                         }
                     }
 
+                    if (!refused.IsEmpty)
+                    {
+                        sb.AppendLine(CultureInfo.InvariantCulture,
+                            $"  Not read, not on a public internet address: {string.Join(", ", refused.Distinct())}");
+                        refused.Clear();
+                    }
+
                     if (totalEntries >= _maxSitemapEntries)
                     {
                         sb.AppendLine(CultureInfo.InvariantCulture, $"  ... (truncated at {_maxSitemapEntries} entries)");
@@ -168,4 +200,29 @@ public sealed class WebSearchTool
         }
     }
 
+    /// <summary>
+    /// Notes the addresses that were refused for the exploration that asked. <see cref="SiteExplorer"/> answers a failed
+    /// request with «nothing allowed» or «no entries», so the reason has to reach the tool beside it.
+    /// </summary>
+    private sealed class RefusalHandler(HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        private static readonly AsyncLocal<ConcurrentQueue<Uri?>?> Current = new();
+
+        /// <summary>The refusals of the requests made from here on in this flow.</summary>
+        public static ConcurrentQueue<Uri?> Listen() => Current.Value = new ConcurrentQueue<Uri?>();
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var asked = request.RequestUri;
+            try
+            {
+                return await base.SendAsync(request, cancellationToken);
+            }
+            catch (HttpRequestException ex) when (PublicAddresses.IsRefusal(ex))
+            {
+                Current.Value?.Enqueue(asked);
+                throw;
+            }
+        }
+    }
 }

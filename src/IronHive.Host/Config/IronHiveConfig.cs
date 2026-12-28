@@ -994,6 +994,14 @@ public class WebSearchConfig
     public int MaxSitemapEntries { get; set; } = 50;
 
     /// <summary>
+    /// Whether site exploration opens public internet addresses only (default <c>true</c>). The model names the site, so a
+    /// loopback, private or link-local (cloud metadata) address is refused, also when a name resolves to one or a site
+    /// redirects to one. While it is on, no proxy is used for these requests; behind a proxy, or to explore an intranet
+    /// site, set it to <c>false</c>.
+    /// </summary>
+    public bool PublicAddressesOnly { get; set; } = true;
+
+    /// <summary>
     /// DuckDuckGo region (e.g., "wt-wt" for worldwide, "kr-kr" for Korea).
     /// </summary>
     public string? DuckDuckGoRegion { get; set; }
@@ -1029,6 +1037,12 @@ public class DeepResearchConfig
     /// Tavily API key for DeepResearch search. Falls back to WebSearch.TavilyApiKey if not set.
     /// </summary>
     public string? TavilyApiKey { get; set; }
+
+    /// <summary>
+    /// Whether research reads pages on public internet addresses only (default <c>true</c>); see
+    /// <c>DeepResearchOptions.PublicAddressesOnly</c>. Behind a proxy, or to research an intranet, set it to <c>false</c>.
+    /// </summary>
+    public bool PublicAddressesOnly { get; set; } = true;
 
     /// <summary>
     /// Maximum research iterations per query.
