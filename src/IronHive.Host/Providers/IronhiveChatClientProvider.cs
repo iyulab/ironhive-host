@@ -126,18 +126,17 @@ public sealed class IronhiveChatClientProvider : IChatClientProvider, IDisposabl
             };
         }
 
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var staticModels = pricingData.Values
-            .Select(p => new AvailableModelInfo
+            .Select(p => WithPrices(new AvailableModelInfo
             {
                 ModelId = p.ModelId,
                 Provider = _providerName,
                 DisplayName = p.DisplayName ?? p.ModelId,
                 ContextWindow = p.ContextWindow,
-                InputPricePerMillion = p.InputPricePerMillion,
-                OutputPricePerMillion = p.OutputPricePerMillion,
                 Source = ModelSource.Static,
                 IsDefault = string.Equals(p.ModelId, _defaultModel, StringComparison.OrdinalIgnoreCase)
-            })
+            }, p, today))
             .ToList();
 
         return staticModels;
@@ -158,19 +157,22 @@ public sealed class IronhiveChatClientProvider : IChatClientProvider, IDisposabl
             return;
         }
 
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
         for (var i = 0; i < models.Count; i++)
         {
             var model = models[i];
             if (pricingData.TryGetValue(model.ModelId, out var pricing))
             {
-                models[i] = model with
-                {
-                    ContextWindow = model.ContextWindow ?? pricing.ContextWindow,
-                    InputPricePerMillion = pricing.InputPricePerMillion,
-                    OutputPricePerMillion = pricing.OutputPricePerMillion
-                };
+                models[i] = WithPrices(model with { ContextWindow = model.ContextWindow ?? pricing.ContextWindow }, pricing, today);
             }
         }
+    }
+
+    /// <summary>The model with the prices of a day: the catalog's price fields leave out a change that has started since it was read.</summary>
+    internal static AvailableModelInfo WithPrices(AvailableModelInfo model, ModelInfo pricing, DateOnly date)
+    {
+        var rates = pricing.AsOf(date);
+        return model with { InputPricePerMillion = rates.InputPricePerMillion, OutputPricePerMillion = rates.OutputPricePerMillion };
     }
 
     private static IReadOnlyDictionary<string, ModelInfo>? GetPricingDataForProvider(string providerName)

@@ -5,6 +5,12 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to 0.x pre-1.0 versioning (breaking changes are expected).
 
+## [Unreleased]
+
+### Fixed
+- **`ironhive models` shows the price that applies today.** A price change the vendor announced ahead kept showing the old price after its date:
+  Gemini 4 Carbon and Argon since 2026-12-01, and the Gemini Flash models would have from 2027-01-01.
+
 ## 0.104.0 — 2026-12-28
 
 ### Added
