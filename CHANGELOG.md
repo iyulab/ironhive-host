@@ -11,6 +11,9 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
 - **`ironhive models` shows the price that applies today.** A price change the vendor announced ahead kept showing the old price after its date:
   Gemini 4 Carbon and Argon since 2026-12-01, and the Gemini Flash models would have from 2027-01-01.
 
+### Dependencies
+- Re-pinned sibling package(s) `LMSupply.Generator` 0.145.0 -> 0.146.0.
+
 ## 0.104.0 — 2026-12-28
 
 ### Added
