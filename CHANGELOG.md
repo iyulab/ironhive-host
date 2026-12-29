@@ -25,6 +25,7 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
 ### Dependencies
 - `IronHive.Agent`, `IronHive.Agent.Ironbees`, `IronHive.DeepResearch` 0.104.0 -> 0.105.0. `WebFlux` 0.34.0, until now used through deep research only, is named directly.
 - Re-pinned sibling package(s) `LMSupply.Generator` 0.145.0 -> 0.146.0.
+- Re-pinned sibling package(s) `Cronex.Net` 0.9.0 -> 0.10.0, `Cronex.Net.Hosting` 0.9.0 -> 0.10.0, `TokenMeter` 0.23.0 -> 0.24.0.
 
 ## 0.104.0 — 2026-12-28
 
