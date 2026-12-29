@@ -133,6 +133,12 @@ public sealed class DeferredElicitationTests : IDisposable
 
         public bool ThrowOnReissue { get; set; }
 
+        /// <summary>
+        /// Release the call as soon as its question is out instead of after <see cref="ReleaseAfter"/>: on a busy machine a timer
+        /// can run late enough for a short expiry to come first, inside the turn, and nothing is released.
+        /// </summary>
+        public bool ReleaseWhenAsked { get; set; }
+
         /// <summary>The next reissue is cancelled by the caller while it is being sent: this source is cancelled mid-send.</summary>
         public CancellationTokenSource? CancelOnReissue { get; set; }
 
@@ -181,7 +187,21 @@ public sealed class DeferredElicitationTests : IDisposable
         private async Task<McpToolResult> AskAsync(string? callId, Dictionary<string, object?> args, string requestState, CancellationToken ct)
         {
             using var release = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            release.CancelAfter(ReleaseAfter);
+            if (ReleaseWhenAsked)
+            {
+                var stop = _bridge.WaitStarted;
+                _bridge.WaitStarted = () =>
+                {
+                    _bridge.WaitStarted = stop;
+                    stop?.Invoke();
+                    release.Cancel();
+                };
+            }
+            else
+            {
+                release.CancelAfter(ReleaseAfter);
+            }
+
             var question = Question((++_questions).ToString(System.Globalization.CultureInfo.InvariantCulture));
             try
             {
@@ -638,6 +658,7 @@ public sealed class DeferredElicitationTests : IDisposable
     {
         var ct = WithTimeout();
         var p = await StartAsync(TimeSpan.FromSeconds(1), recorded: true, ct);
+        p.Plugins.ReleaseWhenAsked = true;
         var input = new LineInput();
         var output = new LineOutput();
         var run = Runner(p).RunAsync(input, output, ct);
