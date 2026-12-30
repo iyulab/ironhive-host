@@ -10,6 +10,7 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
 ### Dependencies
 - Re-pinned sibling package(s) `WebFlux` 0.34.0 -> 0.35.0.
 - Re-pinned sibling package(s) `IronHive.Agent` 0.105.0 -> 0.106.0, `IronHive.Agent.Ironbees` 0.105.0 -> 0.106.0, `IronHive.DeepResearch` 0.105.0 -> 0.106.0, `LMSupply.Generator` 0.146.0 -> 0.147.0.
+- Re-pinned `ModelContextProtocol` 2.4.1 -> 2.5.0, `OpenTelemetry` and its OTLP exporter 1.21.0 -> 1.22.0, `Spectre.Console` and `Spectre.Console.Cli` 0.57.2 -> 0.58.0.
 
 ## 0.105.0 — 2026-12-29
 
