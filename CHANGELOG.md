@@ -7,6 +7,16 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
 
 ## Unreleased
 
+## 0.106.0 — 2026-12-30
+
+### Fixed
+- **Breaking (observed): one round of several tool calls no longer overflows a known context window.** The results of the newest round were always sent whole,
+  so a few file listings asked for at once could end the run on a small local model. When compaction is not enough, that round's results now share what is
+  left: small ones stay whole, larger ones keep their beginning and end around a note that says what was left out. A request the server refused as too long is
+  shortened the same way before the one retry. Migration: none; `compaction.makeRoomInsideTurn: false` sends the round whole as before.
+- **`retrieve_tool_result` (`chatBehavior.retrieveToolResults`) returns at most a quarter of a known window per read**, less beside a large prompt, and gives
+  the right result when a server uses a call id again.
+
 ### Dependencies
 - Re-pinned sibling package(s) `WebFlux` 0.34.0 -> 0.35.0.
 - Re-pinned sibling package(s) `IronHive.Agent` 0.105.0 -> 0.106.0, `IronHive.Agent.Ironbees` 0.105.0 -> 0.106.0, `IronHive.DeepResearch` 0.105.0 -> 0.106.0, `LMSupply.Generator` 0.146.0 -> 0.147.0.
