@@ -44,7 +44,7 @@
     <PackageVersion Include="IronHive.Providers.OpenAI.Compatible" Version="0.90.0" />
     <PackageVersion Include="IronHive.Providers.Declarations" Version="0.90.0" />
     <!-- WebLookup (web search) -->
-    <PackageVersion Include="WebLookup" Version="0.7.0" />
+    <PackageVersion Include="WebLookup" Version="0.8.0" />
     <!-- WebFlux: only its public-address check, for the sites a model names -->
     <PackageVersion Include="WebFlux" Version="0.35.0" />
     <!-- IronHive.DeepResearch (deep research agent) -->
