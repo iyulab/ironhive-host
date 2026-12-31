@@ -7,6 +7,10 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
 
 ## Unreleased
 
+### Fixed
+- **`ExploreSite` tells a robots.txt that could not be read from a site that disallows everything.** For a server error, a refused connection or a timeout
+  the model read `Rules: 1` and no sitemaps, as if the site had written `Disallow: /`; it now reads that the file could not be read, and why.
+
 ### Dependencies
 - Re-pinned sibling package(s) `LMSupply.Generator` 0.147.0 -> 0.148.0.
 - Re-pinned sibling package(s) `WebLookup` 0.7.0 -> 0.8.0.

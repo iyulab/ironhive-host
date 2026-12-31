@@ -134,6 +134,17 @@ public sealed class WebSearchTool
             var sb = new StringBuilder();
             sb.AppendLine(CultureInfo.InvariantCulture, $"Site exploration: {baseUrl}");
             sb.AppendLine();
+            if (robots.Source == RobotsSource.Unreachable)
+            {
+                // Such an answer carries one rule that disallows everything; it is not what the site wrote.
+                var reason = robots.StatusCode is { } status
+                    ? $"the server answered {(int)status}"
+                    : robots.Failure?.Message ?? "no answer";
+                sb.AppendLine(CultureInfo.InvariantCulture,
+                    $"robots.txt could not be read ({reason}). The site's rules and sitemaps are unknown; do not take this as the site disallowing access.");
+                return sb.ToString();
+            }
+
             sb.AppendLine(CultureInfo.InvariantCulture, $"Sitemaps found: {robots.Sitemaps.Count}");
 
             foreach (var sitemapUrl in robots.Sitemaps)

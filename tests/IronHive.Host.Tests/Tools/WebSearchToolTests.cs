@@ -298,6 +298,32 @@ public class WebSearchToolTests : IDisposable
     }
 
     [Fact]
+    public async Task ExploreSite_WhenRobotsCannotBeRead_SaysSo_InsteadOfReportingARule()
+    {
+        _mockHandler.Responses["https://example.com/robots.txt"] =
+            new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+
+        var result = await _tool.ExploreSite("https://example.com", cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Contains("robots.txt could not be read (the server answered 503)", result);
+        Assert.DoesNotContain("Rules:", result);
+    }
+
+    [Fact]
+    public async Task ExploreSite_WhenTheSiteDisallowsEverything_ReportsItsRule()
+    {
+        _mockHandler.Responses["https://example.com/robots.txt"] = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("User-agent: *\nDisallow: /")
+        };
+
+        var result = await _tool.ExploreSite("https://example.com", cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Contains("Rules: 1", result);
+        Assert.DoesNotContain("could not be read", result);
+    }
+
+    [Fact]
     public async Task ExploreSite_WhenRobotsNotFound_ReturnsAllowAll()
     {
         // Arrange — 404 for robots.txt
