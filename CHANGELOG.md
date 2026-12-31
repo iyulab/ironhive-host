@@ -7,6 +7,9 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
 
 ## Unreleased
 
+### Dependencies
+- Re-pinned sibling package(s) `LMSupply.Generator` 0.147.0 -> 0.148.0.
+
 ## 0.106.0 — 2026-12-30
 
 ### Fixed
