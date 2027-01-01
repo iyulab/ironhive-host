@@ -14,6 +14,7 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
 ### Dependencies
 - Re-pinned sibling package(s) `LMSupply.Generator` 0.147.0 -> 0.148.0.
 - Re-pinned sibling package(s) `WebLookup` 0.7.0 -> 0.8.0.
+- Re-pinned sibling package(s) `WebFlux` 0.35.0 -> 0.36.0.
 
 ## 0.106.0 — 2026-12-30
 

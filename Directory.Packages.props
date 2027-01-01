@@ -46,7 +46,7 @@
     <!-- WebLookup (web search) -->
     <PackageVersion Include="WebLookup" Version="0.8.0" />
     <!-- WebFlux: only its public-address check, for the sites a model names -->
-    <PackageVersion Include="WebFlux" Version="0.35.0" />
+    <PackageVersion Include="WebFlux" Version="0.36.0" />
     <!-- IronHive.DeepResearch (deep research agent) -->
     <PackageVersion Include="IronHive.DeepResearch" Version="0.106.0" />
     <!-- Cronex (scheduling) -->
