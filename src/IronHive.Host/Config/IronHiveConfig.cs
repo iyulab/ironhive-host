@@ -574,6 +574,14 @@ public class ChatBehaviorConfig
     public int? ToolCallTimeoutSeconds { get; set; }
 
     /// <summary>
+    /// How long, in seconds and in all, one model call waits for a provider that answers that it is busy (HTTP 429, 503, 529)
+    /// before the turn ends with that failure. Each wait is what the provider asks for (<c>Retry-After</c>), or else 1, 2, 4, …
+    /// seconds; a provider that asks for more than is left ends the turn at once. Default: 30. An unattended run against a server
+    /// that answers one request at a time may want minutes. 0: no wait.
+    /// </summary>
+    public int BusyWaitSeconds { get; set; } = 30;
+
+    /// <summary>
     /// Whether the loop offers <c>retrieve_tool_result</c> (IronHive.Agent <c>CompactedResultTool</c>): the context manager
     /// then keeps the original of every tool result it masks or shortens, and the placeholder tells the model to read it
     /// back by id instead of repeating the call — which a tool with side effects cannot. Default <c>false</c>: no tool,

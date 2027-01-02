@@ -300,6 +300,7 @@ Options of `ironhive`, `ironhive -p` and `ironhive run`:
 | `--max-output-tokens <N>` | Output tokens per model call (overrides `chatBehavior.maxOutputTokens`) |
 | `--reasoning-effort <LEVEL>` | How much the model reasons per call - `none`, `low`, `medium`, `high`, `extra_high` (overrides `chatBehavior.reasoningEffort`) |
 | `--tool-timeout <SECONDS>` | Longest one tool call may run (overrides `chatBehavior.toolCallTimeoutSeconds`) |
+| `--busy-wait <SECONDS>` | How long one model call waits in all for a provider that answers that it is busy - HTTP 429, 503, 529 (overrides `chatBehavior.busyWaitSeconds`, default 30) |
 | `--timeout <SECONDS>` | One run: stop it after this many seconds |
 | `--auto-commit` / `--commit-message <MESSAGE>` | One run: commit its changes when it completes / with this message (default: generated from the prompt) |
 | `--no-workspace-config`, `--plugins-file <PATH>`, `--permissions-file <PATH>` | What the working folder may configure ([below](#the-working-folder-as-configuration)) |
@@ -808,6 +809,7 @@ Controls how `FunctionInvokingChatClient` orchestrates the tool-call iteration l
 | `ShowProposalRecommendation` | false | Whether the terminal prompts (the approval panel and an MCP server's question) name the option the model recommends in its proposal. Off: the options and the model's reasons are listed in the order the model gave them, so the person decides from the call itself before reading what the model prefers. `run --server` is not affected - `recommended_option_id` is always on the wire and the client decides how to show it |
 | `ReasoningWhenRepeating` | none | The reasoning level of the one model call that follows a refusal for repeating the same tool call or read, when `ReasoningEffort` is set to a lower one. A model run with reasoning off tends to make the refused call again until the turn ends as stuck. The provider has to accept a changed level within a turn |
 | `ToolCallTimeoutSeconds` | none | Longest one tool call may run. Past it the call is stopped and the model reads which tool ran out of time; the same slow call three times in a row ends the turn. An approval prompt in front of the call is not timed. `run --tool-timeout <SECONDS>` overrides it for one run |
+| `BusyWaitSeconds` | 30 | How long one model call waits in all for a provider that answers that it is busy (HTTP 429, 503, 529): each time as long as `Retry-After` says, or else 1, 2, 4, … seconds. When the provider asks for more than is left, the turn ends at once. Raise it for an unattended run against a server that answers one request at a time; 0 does not wait. `run --busy-wait <SECONDS>` overrides it for one run |
 
 ```yaml
 # .ironhive/config.yaml
@@ -820,6 +822,7 @@ chatBehavior:
   reasoningWhenRepeating: medium      # with reasoningEffort none or low: think on the one call after a refusal for repeating; unset = never
   maximumConsecutiveErrorsPerRequest: 3
   toolCallTimeoutSeconds: 60          # stop a tool call (a huge folder walk, a hung request) after a minute; unset = no limit
+  busyWaitSeconds: 300                # a shared server that is often busy; default 30
   retrieveToolResults: true           # masked/shortened tool results can be read back by id (retrieve_tool_result)
   approvalProposals: true             # the model can tell the approver what it weighed (propose_for_approval -> hitl_request.model_proposal)
   showProposalRecommendation: true    # the terminal prompts also name the option the model recommends (default: options and reasons only)

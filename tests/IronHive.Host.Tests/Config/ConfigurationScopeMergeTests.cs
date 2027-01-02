@@ -61,6 +61,22 @@ public class ConfigurationScopeMergeTests
         new ConfigurationManager(tmp.ProjectRoot, tmp.GlobalConfigPath).Load().Mcp.Elicitation.DeferAfterSeconds.Should().Be(30);
     }
 
+    [Theory]
+    [InlineData("compaction:\n  targetRatio: 0.6\n", new[] { "load_skill" })]
+    [InlineData("compaction:\n  unreducedToolResults: []\n", new string[0])]
+    [InlineData("compaction:\n  unreducedToolResults: [read_policy]\n", new[] { "read_policy" })]
+    public void TheToolsWhoseResultsAreSentWhole_AreTheOnesConfigured_NotAddedToTheDefault(string yaml, string[] expected)
+    {
+        using var tmp = new TempConfigDirs();
+        tmp.WriteGlobal(yaml + "  summaryInstructions: Keep the doses.\n  unreducedToolResultTokens: 900\n");
+
+        var compaction = new ConfigurationManager(tmp.ProjectRoot, tmp.GlobalConfigPath).Load().Compaction;
+
+        compaction.UnreducedToolResults.Should().Equal(expected);
+        compaction.SummaryInstructions.Should().Be("Keep the doses.");
+        compaction.UnreducedToolResultTokens.Should().Be(900);
+    }
+
     [Fact]
     public void EverySection_ReachesTheConfig_FromTheGlobalFile()
     {

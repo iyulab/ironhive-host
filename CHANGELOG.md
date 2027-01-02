@@ -7,7 +7,15 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
 
 ## Unreleased
 
+### Added
+- **`--busy-wait <SECONDS>` and `chatBehavior.busyWaitSeconds`** (default 30): how long one model call waits in all for a provider that answers that it is busy.
+- **The context settings `compaction.unreducedToolResults`, `unreducedToolResultTokens` and `summaryInstructions`** are read from the configuration.
+
 ### Fixed
+- **Breaking (observed): a busy provider (HTTP 429, 503, 529) no longer ends a run after one retry.** One model call asks again for up to 30 seconds in all, each time
+  after the wait the provider asks for or else 1, 2, 4, … seconds. Migration: none; `--busy-wait 0` does not wait.
+- **Breaking (observed): a loaded skill's text is no longer cut or masked on a small window, and compaction keeps a short answer with the question it
+  answers.** Migration: none; `compaction.unreducedToolResults: []` reduces a skill's text as before.
 - **`ExploreSite` tells a robots.txt that could not be read from a site that disallows everything.** For a server error, a refused connection or a timeout
   the model read `Rules: 1` and no sitemaps, as if the site had written `Disallow: /`; it now reads that the file could not be read, and why.
 
@@ -15,6 +23,7 @@ and this project adheres to 0.x pre-1.0 versioning (breaking changes are expecte
 - Re-pinned sibling package(s) `LMSupply.Generator` 0.147.0 -> 0.148.0.
 - Re-pinned sibling package(s) `WebLookup` 0.7.0 -> 0.8.0.
 - Re-pinned sibling package(s) `WebFlux` 0.35.0 -> 0.36.0.
+- Re-pinned sibling package(s) `IronHive.Agent`, `IronHive.Agent.Ironbees`, `IronHive.DeepResearch` 0.106.0 -> 0.107.0.
 
 ## 0.106.0 — 2026-12-30
 

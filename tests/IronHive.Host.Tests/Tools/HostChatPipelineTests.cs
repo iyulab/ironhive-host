@@ -47,6 +47,34 @@ public sealed class HostChatPipelineTests
         response.FinishReason.Should().Be(reachesTheModel ? null : ChatFinishReason.Length);
     }
 
+    [Theory]
+    [InlineData(30, 2)]
+    [InlineData(0, 1)]
+    public async Task ABusyProvider_IsAskedAgain_ForAsLongAsConfigured(int busyWaitSeconds, int expectedCalls)
+    {
+        var calls = 0;
+        var inner = Substitute.For<IChatClient>();
+        inner.GetResponseAsync(Arg.Any<IEnumerable<ChatMessage>>(), Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>())
+            .Returns(_ => ++calls == 1
+                ? Task.FromException<ChatResponse>(new HttpRequestException("busy", null, System.Net.HttpStatusCode.TooManyRequests))
+                : Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, "answer"))));
+        var client = HostChatPipeline.Decorate(inner, new ChatBehaviorConfig { BusyWaitSeconds = busyWaitSeconds },
+            HostChatPipeline.CreateToolInvocationPipeline(policy: null));
+
+        var call = () => client.GetResponseAsync([new ChatMessage(ChatRole.User, "hello")], cancellationToken: TestContext.Current.CancellationToken);
+
+        if (expectedCalls == 1)
+        {
+            await call.Should().ThrowAsync<HttpRequestException>();
+        }
+        else
+        {
+            (await call()).Text.Should().Be("answer");
+        }
+
+        calls.Should().Be(expectedCalls);
+    }
+
     [Fact]
     public void TheDecoratedClient_CarriesTheCliDecorators_AndTelemetryOnlyWhenNamed()
     {

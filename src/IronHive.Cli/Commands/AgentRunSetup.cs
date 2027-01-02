@@ -25,6 +25,7 @@ internal static class AgentRunSetup
         config.ChatBehavior.ReasoningEffort = settings.ReasoningEffort ?? config.ChatBehavior.ReasoningEffort;
         config.ChatBehavior.MaximumIterationsPerRequest = settings.MaxIterations ?? config.ChatBehavior.MaximumIterationsPerRequest;
         config.ChatBehavior.ToolCallTimeoutSeconds = settings.ToolTimeoutSeconds ?? config.ChatBehavior.ToolCallTimeoutSeconds;
+        config.ChatBehavior.BusyWaitSeconds = settings.BusyWaitSeconds ?? config.ChatBehavior.BusyWaitSeconds;
     }
 
     /// <summary>

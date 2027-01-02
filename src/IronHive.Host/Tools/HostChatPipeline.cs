@@ -55,11 +55,13 @@ public static class HostChatPipeline
         ArgumentNullException.ThrowIfNull(behavior);
         ArgumentNullException.ThrowIfNull(toolInvocationPipeline);
         ArgumentOutOfRangeException.ThrowIfNegative(declaredContextWindow);
+        ArgumentOutOfRangeException.ThrowIfNegative(behavior.BusyWaitSeconds);
 
         // Innermost, around the provider: one model call that fails for a transient reason (a 502 from the gateway, a refused
         // or reset connection) before any of it reached the caller is tried again, so a blip on one call of a long turn does
-        // not end the turn and lose its tool work.
-        var builder = new ToolRoundContextChatClient(new UsageLimitChatClient(new TokenBudgetChatClient(new TransientRetryChatClient(inner), declaredContextWindow)))
+        // not end the turn and lose its tool work. A provider that says it is busy is asked again for as long as configured.
+        var retried = new TransientRetryChatClient(inner) { BusyPatience = TimeSpan.FromSeconds(behavior.BusyWaitSeconds) };
+        var builder = new ToolRoundContextChatClient(new UsageLimitChatClient(new TokenBudgetChatClient(retried, declaredContextWindow)))
             .AsBuilder()
             .UseToolInvocationPipeline(toolInvocationPipeline, client =>
             {

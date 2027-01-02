@@ -397,6 +397,31 @@ public sealed class RunCommandOutcomeTests
     }
 
     [Fact]
+    public async Task BusyWait_SetsHowLongAModelCallWaits_BeforeTheLoopIsCreated()
+    {
+        var (command, loop, config) = Command();
+        int? waitWhenRun = null;
+        loop.RunStreamingAsync("task", Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            waitWhenRun = config.ChatBehavior.BusyWaitSeconds;
+            return Replay([Final(TurnStopReason.Completed)], call.ArgAt<CancellationToken>(2));
+        });
+
+        await RunJsonAsync(command, new RunCommand.Settings { Prompt = "task", Json = true, BusyWaitSeconds = 300 });
+
+        waitWhenRun.Should().Be(300);
+        new IronHiveConfig().ChatBehavior.BusyWaitSeconds.Should().Be(30, "the positive control: the default");
+    }
+
+    [Theory]
+    [InlineData(-1, false)]
+    [InlineData(0, true)]
+    public void ANegativeBusyWait_IsRefused_AndZeroTurnsItOff(int seconds, bool valid)
+    {
+        new RunCommand.Settings { Prompt = "task", BusyWaitSeconds = seconds }.Validate().Successful.Should().Be(valid);
+    }
+
+    [Fact]
     public void ANonPositiveToolTimeout_IsRefused()
     {
         new RunCommand.Settings { ToolTimeoutSeconds = 0 }.Validate().Successful.Should().BeFalse();

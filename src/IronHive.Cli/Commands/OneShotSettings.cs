@@ -101,6 +101,10 @@ public abstract class OneShotSettings : CommandSettings
     [Description("Longest one tool call may run before it is stopped (overrides chatBehavior.toolCallTimeoutSeconds)")]
     public int? ToolTimeoutSeconds { get; init; }
 
+    [CommandOption("--busy-wait <SECONDS>")]
+    [Description("How long one model call waits in all for a provider that answers that it is busy (overrides chatBehavior.busyWaitSeconds)")]
+    public int? BusyWaitSeconds { get; init; }
+
     [CommandOption("--timeout <SECONDS>")]
     [Description("Stop the run after this many seconds (stop_reason \"timeout\", exit code 2)")]
     public int? TimeoutSeconds { get; init; }
@@ -141,6 +145,11 @@ public abstract class OneShotSettings : CommandSettings
 
     public override ValidationResult Validate()
     {
+        if (BusyWaitSeconds is < 0)
+        {
+            return ValidationResult.Error("--busy-wait must be zero or a positive number of seconds.");
+        }
+
         if (MaxIterations is <= 0)
         {
             return ValidationResult.Error("--max-iterations must be a positive number.");
